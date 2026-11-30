@@ -23,8 +23,37 @@ class Dataset(str, Enum):
 
 
 @data_app.command("download")
-def data_download() -> None:
-    """Download AAPL and DJIA bars from Alpaca into data/raw (needs API keys in .env)."""
+def data_download(
+    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: the DJIA list)."),
+    start: str = typer.Option("2017-01-01", "--start", help="First day to download (YYYY-MM-DD)."),
+) -> None:
+    """Re-download adjusted 30-minute SIP bars into data/bars/30Min, one Parquet file per symbol (needs API keys)."""
+    import pandas as pd
+
+    from investiq.data.bars import MissingApiKeys
+    from investiq.data.download import DJIA_SYMBOLS, refresh_all
+    from investiq.settings import Settings
+
+    try:
+        pd.Timestamp(start)
+    except ValueError as exc:
+        raise typer.BadParameter(f"{start!r} is not a date", param_hint="--start") from exc
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else DJIA_SYMBOLS
+    if not names:
+        raise typer.BadParameter("no symbols given", param_hint="--symbols")
+    try:
+        _, failed = refresh_all(names, Settings(), start=start)
+    except MissingApiKeys as exc:
+        typer.echo(f"data download: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    if failed:
+        typer.echo(f"data download: failed: {', '.join(failed)}", err=True)
+        raise typer.Exit(1)
+
+
+@data_app.command("download-legacy")
+def data_download_legacy() -> None:
+    """Old pipeline: AAPL and DJIA 1H/1D bars into data/raw as CSV (needs API keys in .env)."""
     from investiq.data.download import download_all
 
     download_all()
