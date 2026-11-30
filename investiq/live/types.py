@@ -90,6 +90,10 @@ class DataSource(Protocol):
 
     def daily_closes(self, symbols: list[str], now: datetime, lookback_sessions: int) -> pd.DataFrame: ...
 
+    def latest_prices(self, symbols: list[str]) -> dict[str, float]:
+        """Latest trade price per symbol, used to size orders. Symbols without a price are omitted."""
+        ...
+
 
 class Broker(Protocol):
     """What the trading loop needs from a broker. Implemented by the Alpaca adapter and an in-memory fake."""
