@@ -200,6 +200,27 @@ BASELINES: dict[str, StrategyFactory] = {
     "trend": lambda train: TrendFilter(_equal(train)),
 }
 
+STRATEGY_NAMES = [*BASELINES, "ppo"]
+
+
+def make_factories(
+    names: list[str], costs: CostModel, initial_cash: float, ppo_timesteps: int = 200_000, seed: int = 0
+) -> dict[str, StrategyFactory]:
+    """Factories by command-line name. `ppo` trains on each fold's training window (imported lazily: torch)."""
+    unknown = sorted(set(names) - set(STRATEGY_NAMES))
+    if unknown:
+        raise ValueError(f"unknown strategies: {', '.join(unknown)}")
+    factories = {}
+    for name in names:
+        if name == "ppo":
+            from investiq.strategies.ppo import PPOConfig, ppo_factory
+
+            config = PPOConfig(total_timesteps=ppo_timesteps, seed=seed, costs=costs, initial_cash=initial_cash)
+            factories[name] = ppo_factory(config)
+        else:
+            factories[name] = BASELINES[name]
+    return factories
+
 
 def _cell(column: str, value) -> str:
     if isinstance(value, float) and math.isnan(value):
