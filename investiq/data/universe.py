@@ -23,8 +23,9 @@ class TickerValidity:
 
 
 # Only reuses that affect the default DJIA list or the membership table below are listed.
-# Checked and NOT a reuse: DD (E. I. du Pont renamed DowDuPont/DWDP in 2017, then DuPont de Nemours, same legal
-# entity), UTX -> RTX (United Technologies renamed Raytheon Technologies in 2020, same legal entity).
+# DD is reused too (E. I. du Pont until 2017-08-31; DuPont de Nemours, the renamed DowDuPont, from 2019-06), but it is
+# not listed: DD is only a DJIA member until 2017-08-31, so the membership mask never reaches its later bars.
+# Do not use DD bars after 2017-08-31 outside that mask. UTX -> RTX (2020) is a rename, not a reuse.
 TICKER_VALIDITY: dict[str, TickerValidity] = {
     "DOW": TickerValidity(
         "DOW",
