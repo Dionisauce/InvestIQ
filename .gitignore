@@ -170,3 +170,8 @@ keys.txt
 .kiro/
 /reports/
 /models/
+/backups/
+compose.override.yaml
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
