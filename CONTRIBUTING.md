@@ -6,11 +6,9 @@ Thank you for your interest in contributing to InvestIQ!
 
 1. Fork the repository
 2. Clone your fork locally
-3. Create a virtual environment and install dependencies:
+3. Install dependencies with [uv](https://docs.astral.sh/uv/):
    ```bash
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
+   uv sync
    ```
 
 ## Development Guidelines
@@ -24,10 +22,10 @@ Thank you for your interest in contributing to InvestIQ!
 
 ### Project Structure
 
-- **API integrations** go in `src/API/`
-- **Feature engineering** goes in `src/features/`
-- **Trading environments** go in `src/environnement/`
-- **Model training code** goes in `src/models/`
+- **API integrations** go in `investiq/broker/`
+- **Feature engineering** goes in `investiq/features/`
+- **Trading environments** go in `investiq/envs/`
+- **Model training code** goes in `investiq/train/` (PPO) and `investiq/research/`
 - **Experiments and notebooks** go in `Explore/`
 
 ### Adding New Features
@@ -42,18 +40,18 @@ Thank you for your interest in contributing to InvestIQ!
 
 To add a new technical indicator:
 
-1. Add the calculation function in `src/features/indicators.py`
-2. Call it from `src/features/build_features.py`
-3. Update the data processing in `main_build_historical_data_features.py` if needed
+1. Add the calculation function in `investiq/features/indicators.py`
+2. Call it from `investiq/features/build_features.py`
+3. Update the data processing in `investiq/data/build.py` if needed
 
 ### Adding New Environments
 
 To add a new trading environment:
 
-1. Create a new class in `src/environnement/stock_market_env.py`
+1. Create a new class in `investiq/envs/stock_market_env.py`
 2. Inherit from `gymnasium.Env`
 3. Implement `reset()`, `step()`, `_next_observation()`, `_take_action()`, `_calculate_reward()`
-4. Add evaluation function in `src/models/train_model_PPO.py`
+4. Add evaluation function in `investiq/train/ppo.py`
 
 ## Testing
 

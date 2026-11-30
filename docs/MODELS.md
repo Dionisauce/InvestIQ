@@ -12,7 +12,7 @@ InvestIQ implements two main approaches:
 
 ## LSTM Model
 
-**File**: `src/models/train_LSTM_model.py`
+**File**: `investiq/research/lstm.py`
 
 ### Architecture
 
@@ -61,7 +61,7 @@ The LSTM model predicts the next price. Trading decisions:
 
 ## PPO Models
 
-**File**: `src/models/train_model_PPO.py`
+**File**: `investiq/train/ppo.py`
 
 PPO (Proximal Policy Optimization) is a policy gradient RL algorithm that learns to maximize cumulative rewards.
 

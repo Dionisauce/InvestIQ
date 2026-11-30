@@ -1,6 +1,6 @@
 # Trading Environments Documentation
 
-This document describes the custom Gymnasium environments for reinforcement learning in `src/environnement/stock_market_env.py`.
+This document describes the custom Gymnasium environments for reinforcement learning in `investiq/envs/stock_market_env.py`.
 
 ## Overview
 
@@ -45,7 +45,7 @@ Discrete(3)
 ### Usage
 
 ```python
-from src.environnement.stock_market_env import StockTradingWindowEnv
+from investiq.envs.stock_market_env import StockTradingWindowEnv
 
 env = StockTradingWindowEnv(price_series, window_size=30)
 obs, info = env.reset()
@@ -86,7 +86,7 @@ Example columns:
 ### Usage
 
 ```python
-from src.environnement.stock_market_env import StockTradingIndicatorsEnv
+from investiq.envs.stock_market_env import StockTradingIndicatorsEnv
 
 env = StockTradingIndicatorsEnv(df_with_indicators)
 obs, info = env.reset()
@@ -133,7 +133,7 @@ Each stock can have action 0 (sell), 1 (hold), or 2 (buy).
 ### Usage
 
 ```python
-from src.environnement.stock_market_env import MultiStockTradingEnv
+from investiq.envs.stock_market_env import MultiStockTradingEnv
 
 env = MultiStockTradingEnv(djia_dataframe)
 obs, info = env.reset()
@@ -172,7 +172,7 @@ At each step, the entire portfolio is rebalanced according to the action weights
 ### Usage
 
 ```python
-from src.environnement.stock_market_env import MultiStockRepartitionTradingEnv
+from investiq.envs.stock_market_env import MultiStockRepartitionTradingEnv
 
 env = MultiStockRepartitionTradingEnv(djia_dataframe)
 obs, info = env.reset()

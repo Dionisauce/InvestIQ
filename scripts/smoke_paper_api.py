@@ -1,9 +1,8 @@
 from datetime import datetime
 
-from investiq.broker.trading import create_order, get_position, close_position
-from investiq.broker.current_stock_data import get_all_active_stocks
 from investiq.broker.account import get_account, get_account_portfolio_gain
-from investiq.broker.trading import get_all_positions_repartition
+from investiq.broker.current_stock_data import get_all_active_stocks
+from investiq.broker.trading import close_position, create_order, get_all_positions_repartition, get_position
 
 if __name__ == "__main__":
     # response = get_all_active_stocks()

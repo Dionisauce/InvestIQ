@@ -17,31 +17,43 @@ An algorithmic trading platform using Machine Learning and Reinforcement Learnin
 
 ```
 InvestIQ/
-├── main_get_historical_data.py      # Download historical stock data
-├── main_build_historical_data_features.py  # Generate technical indicators
-├── main_train_model.py              # Train ML/RL models
-├── test_API.py                      # Test Alpaca API integration
-├── requirements.txt
+├── pyproject.toml                   # Dependencies (uv), ruff and pytest config
+├── uv.lock                          # Locked dependency versions
 ├── .env.example                     # Template for API credentials
 │
-├── src/
-│   ├── API/                         # Alpaca API integration
+├── investiq/
+│   ├── cli.py                       # `investiq` command line
+│   ├── broker/                      # Alpaca API integration
 │   │   ├── authentification.py      # API key management
 │   │   ├── historical_data.py       # Historical data fetching
 │   │   ├── current_stock_data.py    # Real-time data
 │   │   ├── account.py               # Account management
 │   │   └── trading.py               # Order execution
 │   │
+│   ├── data/                        # Dataset pipeline
+│   │   ├── download.py              # Download historical stock data
+│   │   └── build.py                 # Generate technical indicators
+│   │
 │   ├── features/                    # Feature engineering
 │   │   ├── build_features.py        # Main feature builder
 │   │   └── indicators.py            # Technical indicators (RSI, MACD, ADX)
 │   │
-│   ├── environnement/               # Gym environments for RL
+│   ├── envs/                        # Gym environments for RL
 │   │   └── stock_market_env.py      # Trading environments
 │   │
-│   └── models/                      # ML/RL models
-│       ├── train_model_PPO.py       # PPO training & evaluation
-│       └── train_LSTM_model.py      # LSTM training & evaluation
+│   ├── train/                       # RL training
+│   │   ├── ppo.py                   # PPO training & evaluation
+│   │   └── experiments.py           # Experiments run by `investiq train`
+│   │
+│   ├── research/                    # Needs the `research` extra for the LSTM
+│   │   ├── lstm.py                  # LSTM training & evaluation
+│   │   └── my_algo.py               # Momentum experiments
+│   │
+│   └── strategies/ backtest/ risk/ live/   # Placeholders for upcoming work
+│
+├── scripts/
+│   └── smoke_paper_api.py           # Manual check of the Alpaca paper API
+├── tests/                           # pytest suite
 │
 ├── data/
 │   ├── raw/DJIA/                    # Raw historical data
@@ -60,19 +72,19 @@ InvestIQ/
 
 ## Installation
 
-### 1. Clone and setup environment
+### 1. Clone and install
+
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 (uv installs it if missing).
 
 ```bash
 git clone <repository-url>
 cd InvestIQ
 
-# Create virtual environment
-python3 -m venv venv
-source venv/bin/activate  # Linux/Mac
-# or: venv\Scripts\activate  # Windows
+# Core install (PyTorch CPU build)
+uv sync
 
-# Install dependencies
-pip install -r requirements.txt
+# Optional: LSTM code (TensorFlow, scikit-learn)
+uv sync --extra research
 ```
 
 ### 2. Configure Alpaca API credentials
@@ -96,7 +108,7 @@ SECRET_KEY="your_alpaca_secret_key"
 ### Step 1: Download Historical Data
 
 ```bash
-python main_get_historical_data.py
+uv run investiq data download
 ```
 
 This downloads hourly OHLCV data for all 30 DJIA stocks from 2017-01-01 to 2024-05-01.
@@ -104,26 +116,33 @@ This downloads hourly OHLCV data for all 30 DJIA stocks from 2017-01-01 to 2024-
 ### Step 2: Build Features
 
 ```bash
-python main_build_historical_data_features.py
+uv run investiq features build
 ```
 
 Generates technical indicators (RSI, MACD, ADX) for all downloaded stocks.
 
 ### Step 3: Train Models
 
-Edit `main_train_model.py` to select your experiment, then run:
-
 ```bash
-python main_train_model.py
+uv run investiq train ppo-indicators --dataset aapl
 ```
 
-Available training functions:
-| Function | Description |
-|----------|-------------|
-| `train_LSTM()` | LSTM model for price prediction |
-| `train_PPO_window()` | PPO with 30-step price window as input |
-| `train_PPO_indicators()` | PPO with technical indicators as input |
-| `train_PPO_MultiActions()` | PPO for multi-stock portfolio (all DJIA stocks) |
+Available experiments (`--dataset aapl|djia`, default `aapl`):
+| Command | Description |
+|---------|-------------|
+| `investiq train lstm` | LSTM model for price prediction (needs the `research` extra) |
+| `investiq train ppo-window` | PPO with 30-step price window as input |
+| `investiq train ppo-indicators` | PPO with technical indicators as input |
+| `investiq train ppo-multi` | PPO for multi-stock portfolio (all DJIA stocks) |
+
+`investiq backtest` and `investiq trade` are placeholders and exit with code 2 until they are implemented.
+
+### Development
+
+```bash
+uv run pytest -q
+uv run ruff check .
+```
 
 ### Step 4: Monitor Training
 
@@ -135,7 +154,7 @@ Open http://localhost:6006 in your browser.
 
 ## Trading Environments
 
-The project includes 4 custom Gym environments in `src/environnement/stock_market_env.py`:
+The project includes 4 custom Gym environments in `investiq/envs/stock_market_env.py`:
 
 | Environment | Observation | Action Space | Description |
 |-------------|-------------|--------------|-------------|

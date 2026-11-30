@@ -1,13 +1,13 @@
 # API Documentation
 
-This document describes the Alpaca API integration modules in `src/API/`.
+This document describes the Alpaca API integration modules in `investiq/broker/`.
 
 ## Authentication
 
-**File**: `src/API/authentification.py`
+**File**: `investiq/broker/authentification.py`
 
 ```python
-from src.API.authentification import load_token
+from investiq.broker.authentification import load_token
 
 API_KEY, SECRET_KEY = load_token()
 ```
@@ -18,7 +18,7 @@ Loads credentials from `.env` file in project root.
 
 ## Historical Data
 
-**File**: `src/API/historical_data.py`
+**File**: `investiq/broker/historical_data.py`
 
 ### `get_historical_data(symbol, start_date, end_date, timeframe)`
 
@@ -42,7 +42,7 @@ Fetches historical OHLCV bars from Alpaca.
 
 **Example**:
 ```python
-from src.API.historical_data import get_historical_data
+from investiq.broker.historical_data import get_historical_data
 
 df = get_historical_data("AAPL", "2023-01-01", "2024-01-01", "1H")
 ```
@@ -51,7 +51,7 @@ df = get_historical_data("AAPL", "2023-01-01", "2024-01-01", "1H")
 
 ## Account Management
 
-**File**: `src/API/account.py`
+**File**: `investiq/broker/account.py`
 
 ### `get_account()`
 
@@ -71,7 +71,7 @@ Calculates portfolio performance since a given date.
 **Example**:
 ```python
 from datetime import datetime
-from src.API.account import get_account, get_account_portfolio_gain
+from investiq.broker.account import get_account, get_account_portfolio_gain
 
 account = get_account()
 print(f"Buying Power: ${account['buying_power']}")
@@ -85,7 +85,7 @@ print(f"Gain since {start}: {gain:.2%}")
 
 ## Trading
 
-**File**: `src/API/trading.py`
+**File**: `investiq/broker/trading.py`
 
 ### `create_order(symbol, amount, side='buy', type='market')`
 
@@ -131,7 +131,7 @@ Gets portfolio allocation percentages.
 
 **Example**:
 ```python
-from src.API.trading import create_order, get_position, close_position
+from investiq.broker.trading import create_order, get_position, close_position
 
 # Buy $500 of AAPL
 success = create_order("AAPL", "500")
@@ -147,7 +147,7 @@ closed = close_position("AAPL")
 
 ## Current Stock Data
 
-**File**: `src/API/current_stock_data.py`
+**File**: `investiq/broker/current_stock_data.py`
 
 ### `get_all_active_stocks()`
 
@@ -166,7 +166,7 @@ Gets latest minute bars for multiple symbols.
 
 **Example**:
 ```python
-from src.API.current_stock_data import get_latest_bars
+from investiq.broker.current_stock_data import get_latest_bars
 
 data = get_latest_bars("AAPL,MSFT,GOOGL")
 print(data["bars"]["AAPL"]["c"])  # Latest AAPL close price
