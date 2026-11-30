@@ -124,7 +124,7 @@ def test_observation_has_no_lookahead():
     a, b = make_env(open_, close), make_env(open_, changed)
     obs_a, _ = a.reset(start_index=0)
     obs_b, _ = b.reset(start_index=0)
-    for _ in range(28):  # rows 1..28 only look at rows < 30
+    for _ in range(29):  # rows 1..29 must not see rows >= 30
         obs_a = a.step(np.zeros(4))[0]
         obs_b = b.step(np.zeros(4))[0]
         np.testing.assert_array_equal(obs_a, obs_b)
