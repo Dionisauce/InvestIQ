@@ -169,6 +169,48 @@ tensorboard --logdir logs
 
 Open http://localhost:6006 in your browser.
 
+## Paper trading
+
+`investiq trade` runs one decision per trading session, a few minutes after the open, on the daily closes of the
+sessions before it, and sends the orders to Alpaca. Start with the paper account.
+
+1. Put these in `.env` (never commit it; see `.env.example`): your Alpaca **paper** keys `APCA_API_KEY_ID` and
+   `APCA_API_SECRET_KEY`, `TRADING_MODE=paper`, and every risk limit: `RISK_MAX_POSITION_PCT`,
+   `RISK_MAX_GROSS_EXPOSURE_PCT`, `RISK_MAX_ORDER_NOTIONAL`, `RISK_MAX_ORDERS_PER_DAY`, `RISK_MAX_DAILY_LOSS_PCT`
+   and `RISK_ALLOWED_SYMBOLS`. The bot refuses to start (exit code 3) when one is missing, even in paper mode, or
+   when a traded symbol is not in `RISK_ALLOWED_SYMBOLS`.
+2. Dry run first. It decides and reports the planned orders in the log and sends none:
+
+   ```bash
+   uv run investiq trade --dry-run --strategy rebalance --symbols AAPL,MSFT
+   ```
+
+3. Then a real paper run:
+
+   ```bash
+   uv run investiq trade --strategy rebalance --symbols AAPL,MSFT
+   ```
+
+   Strategies: `buy-hold`, `rebalance` (default), `trend` (weights from `--weights AAPL=0.5,MSFT=0.5`, equal by
+   default) and `ppo` (`--model-dir` of a trained run; its symbols must equal `--symbols`). `--poll-interval`
+   sets the seconds between loop iterations (default 60). Ctrl-C stops the loop and leaves open orders and
+   positions as they are.
+4. From another terminal:
+
+   ```bash
+   uv run investiq live status            # halt flag, STOP file, heartbeat age, pending orders, last equity
+   uv run investiq live status --broker   # also the account and open orders at Alpaca
+   uv run investiq live kill              # STOP file, cancel all open orders, halt, alert
+   uv run investiq live kill --flatten    # same, and close every position
+   uv run investiq live resume --yes      # clear the STOP file and the halt; does not start trading
+   ```
+
+   `live kill` works whether or not `investiq trade` is running. After a kill or any halt, `investiq trade`
+   refuses to start until `live resume --yes`.
+
+State (SQLite store, heartbeat, STOP file) lives in `<INVESTIQ_DATA_DIR>/live`. Alerts go to Telegram when
+`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, else to the log.
+
 ## Trading Environments
 
 The project includes 4 custom Gym environments in `investiq/envs/stock_market_env.py`:
