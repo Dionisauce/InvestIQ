@@ -36,6 +36,9 @@ class Settings(BaseSettings):
         default_factory=list, validation_alias="RISK_ALLOWED_SYMBOLS"
     )
 
+    telegram_bot_token: SecretStr | None = Field(None, validation_alias="TELEGRAM_BOT_TOKEN")
+    telegram_chat_id: str | None = Field(None, validation_alias="TELEGRAM_CHAT_ID")
+
     @field_validator("allowed_symbols", mode="before")
     @classmethod
     def _split_symbols(cls, value):
