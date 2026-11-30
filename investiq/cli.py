@@ -13,9 +13,11 @@ app = typer.Typer(help="InvestIQ: data, features, training and trading commands.
 data_app = typer.Typer(help="Download historical data from Alpaca.", no_args_is_help=True)
 features_app = typer.Typer(help="Build technical-indicator datasets.", no_args_is_help=True)
 train_app = typer.Typer(help="Train and evaluate models.", no_args_is_help=True)
+live_app = typer.Typer(help="Operate the live trading bot.", no_args_is_help=True)
 app.add_typer(data_app, name="data")
 app.add_typer(features_app, name="features")
 app.add_typer(train_app, name="train")
+app.add_typer(live_app, name="live")
 
 
 class Dataset(str, Enum):
@@ -327,6 +329,34 @@ def backtest(
     typer.echo((run.path / "metrics.md").read_text())
     if decision is not None:
         typer.echo(gate)
+
+
+@live_app.command("check-heartbeat")
+def live_check_heartbeat(
+    max_age_minutes: float = typer.Option(90.0, "--max-age-minutes", help="Alert when the heartbeat is older."),
+) -> None:
+    """Alert and exit 1 when the market is open and the trading loop's heartbeat is missing or stale (for cron)."""
+    from datetime import timedelta
+
+    from investiq.live import heartbeat as hb
+    from investiq.live.notify import make_notifier, stale_heartbeat_message
+    from investiq.settings import Settings
+
+    if max_age_minutes <= 0:
+        raise typer.BadParameter("must be > 0", param_hint="--max-age-minutes")
+    settings = Settings()
+    now = hb.utcnow()
+    if not hb.market_is_open(now):
+        typer.echo("check-heartbeat: market closed, nothing to check")
+        return
+    age = hb.Heartbeat(settings.data_dir / "live" / "heartbeat").age(now)
+    if age is not None and age <= timedelta(minutes=max_age_minutes):
+        typer.echo(f"check-heartbeat: ok, last beat {int(age.total_seconds() // 60)} min ago")
+        return
+    title, body = stale_heartbeat_message(age)
+    make_notifier(settings).send("critical", title, body)
+    typer.echo(f"check-heartbeat: {title}: {body}", err=True)
+    raise typer.Exit(1)
 
 
 @app.command()
