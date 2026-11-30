@@ -20,11 +20,6 @@ app.add_typer(train_app, name="train")
 app.add_typer(live_app, name="live")
 
 
-class Dataset(str, Enum):
-    aapl = "aapl"
-    djia = "djia"
-
-
 @data_app.command("download")
 def data_download(
     symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: the DJIA list)."),
@@ -52,14 +47,6 @@ def data_download(
     if failed:
         typer.echo(f"data download: failed: {', '.join(failed)}", err=True)
         raise typer.Exit(1)
-
-
-@data_app.command("download-legacy")
-def data_download_legacy() -> None:
-    """Old pipeline: AAPL and DJIA 1H/1D bars into data/raw as CSV (needs API keys in .env)."""
-    from investiq.data.download import download_all
-
-    download_all()
 
 
 class Timeframe(str, Enum):
@@ -97,53 +84,6 @@ def features_build(
         typer.echo(f"  {symbol}: {int(count['count'])} gaps, {int(count['sum'])} bars missing")
 
 
-@features_app.command("build-legacy")
-def features_build_legacy() -> None:
-    """Old pipeline: compute indicators from data/raw CSV into data/processed (backfills; do not use for new work)."""
-    from investiq.data.build import build_all
-
-    build_all()
-
-
-def _train(name: str, dataset: Dataset) -> None:
-    from investiq.train.experiments import run_experiment
-
-    run_experiment(name, dataset.value)
-
-
-_DATASET_OPTION = typer.Option(Dataset.aapl, help="Dataset to train on.")
-
-
-@train_app.command("lstm")
-def train_lstm(dataset: Dataset = _DATASET_OPTION) -> None:
-    """Train the LSTM price model (needs `uv sync --extra research`)."""
-    try:
-        _train("lstm", dataset)
-    except ModuleNotFoundError as exc:
-        if exc.name and exc.name.split(".")[0] in {"tensorflow", "keras", "sklearn", "joblib"}:
-            typer.echo("The LSTM needs the research extra: uv sync --extra research", err=True)
-            raise typer.Exit(1) from exc
-        raise
-
-
-@train_app.command("ppo-window")
-def train_ppo_window(dataset: Dataset = _DATASET_OPTION) -> None:
-    """Train PPO on a sliding window of prices."""
-    _train("ppo-window", dataset)
-
-
-@train_app.command("ppo-indicators")
-def train_ppo_indicators(dataset: Dataset = _DATASET_OPTION) -> None:
-    """Train PPO on technical indicators."""
-    _train("ppo-indicators", dataset)
-
-
-@train_app.command("ppo-multi")
-def train_ppo_multi(dataset: Dataset = _DATASET_OPTION) -> None:
-    """Train PPO on several stocks at once."""
-    _train("ppo-multi", dataset)
-
-
 @train_app.command("ppo")
 def train_ppo_command(
     symbols: str = typer.Option(
@@ -154,11 +94,16 @@ def train_ppo_command(
     end: str = typer.Option(None, "--end", help="Train before this day (YYYY-MM-DD; default: the panel end)."),
     timesteps: int = typer.Option(200_000, "--timesteps", help="PPO environment steps."),
     seed: int = typer.Option(0, "--seed", help="Random seed."),
+    slippage_bps: float = typer.Option(5.0, "--slippage-bps", help="Slippage per fill, in basis points."),
+    commission_bps: float = typer.Option(
+        0.0, "--commission-bps", help="Commission on traded notional, in basis points."
+    ),
 ) -> None:
     """Train the PPO allocation policy on a date range of the processed panel; saves a run folder under models/."""
     import pandas as pd
 
     from investiq.backtest.registry import new_run
+    from investiq.backtest.sim import CostModel
     from investiq.data.dataset import load_panel
     from investiq.settings import Settings
     from investiq.strategies.ppo import PPOConfig, train_ppo
@@ -193,7 +138,8 @@ def train_ppo_command(
     if stop is not None:
         keep &= panel.index < stop
     open_, close = (panel.fields[name].loc[keep.to_numpy(), wanted] for name in ("open", "close"))
-    config = PPOConfig(total_timesteps=timesteps, seed=seed)
+    costs = CostModel(commission_bps=commission_bps, slippage_bps=slippage_bps)
+    config = PPOConfig(total_timesteps=timesteps, seed=seed, costs=costs)
     try:
         strategy = train_ppo(open_, close, config)
     except ValueError as exc:
@@ -203,6 +149,7 @@ def train_ppo_command(
     record = {
         "timeframe": timeframe.value, "symbols": wanted, "start": start, "end": end,
         "timesteps": timesteps, "seed": seed, "bars": len(close),
+        "slippage_bps": slippage_bps, "commission_bps": commission_bps,
     }  # fmt: skip
     files = sorted((Path(data_dir) / "processed" / timeframe.value).glob("*.parquet"))
     run = new_run("ppo", record, data_dir, root=Path("models"), data_files=files)

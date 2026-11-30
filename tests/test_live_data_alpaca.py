@@ -1,7 +1,7 @@
 """AlpacaDataSource against a fake alpaca-py client. No network."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -18,6 +18,7 @@ from investiq.live.errors import BrokerError, BrokerUnavailable, RateLimited
 from investiq.settings import Settings
 
 NY = ZoneInfo("America/New_York")
+HALF_HOUR = timedelta(minutes=30)
 ENV_VARS = ["TRADING_MODE", "APCA_API_KEY_ID", "APCA_API_SECRET_KEY", "API_KEY", "SECRET_KEY"]
 KEY, SECRET = "PKTESTKEY", "testsecret"
 
@@ -63,11 +64,11 @@ def raw_bars(base, start, end, *, ignore_end=False):
         if o < start or (c > end and not ignore_end) or o > end:
             continue
         t = o
-        while t + pd.Timedelta(minutes=30) <= c:
-            last = t + pd.Timedelta(minutes=30) == c
+        while t + HALF_HOUR <= c:
+            last = t + HALF_HOUR == c
             value = session_close_value(base, o) if last else -1.0
             out.append({"t": t.isoformat(), "o": 1.0, "h": 2.0, "l": 0.5, "c": value, "v": 100, "n": 5, "vw": 1.0})
-            t += pd.Timedelta(minutes=30)
+            t += HALF_HOUR
     return out
 
 

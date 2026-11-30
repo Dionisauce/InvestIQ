@@ -1,17 +1,19 @@
 # InvestIQ
 
-An algorithmic trading platform using Machine Learning and Reinforcement Learning to trade stocks via the Alpaca API. The project implements multiple approaches including LSTM for price prediction and PPO (Proximal Policy Optimization) for trading decisions.
+A research and paper-trading bot for US stocks on the Alpaca API. It downloads adjusted 30-minute bars, builds
+point-in-time hourly or daily datasets, backtests baseline strategies and a PPO allocation policy with walk-forward
+folds, and runs the chosen strategy once per trading session against an Alpaca paper account.
 
 ## Features
 
-- **Data Pipeline**: Automated download of historical OHLCV data from Alpaca for DJIA stocks
-- **Technical Indicators**: RSI, MACD, ADX computed at hourly and daily intervals
-- **Multiple ML Models**:
-  - LSTM for time series price prediction
-  - PPO with sliding window observations
-  - PPO with technical indicators
-  - Multi-stock portfolio management with PPO
-- **Paper Trading**: Integration with Alpaca's paper trading API for live testing
+- **Data pipeline**: adjusted 30-minute SIP bars per symbol in Parquet, aggregated to NYSE-session hourly or daily
+  bars, with RSI, MACD and ADX computed without look-ahead and no backfilling.
+- **Backtest**: walk-forward folds, costs (slippage, commission), baselines (`buy-hold`, `rebalance`, `trend`) and
+  PPO, with gate G2 to decide whether a candidate may go to paper trading.
+- **PPO policy**: a stateless allocation policy trained in `PortfolioEnv`, which executes exactly like the backtest
+  simulator.
+- **Paper trading**: one decision per session through Alpaca, with risk limits, a kill switch and a heartbeat.
+- **LSTM research code** (`investiq/research`, `research` extra): kept for reference, not wired into the CLI.
 
 ## Project Structure
 
@@ -19,55 +21,41 @@ An algorithmic trading platform using Machine Learning and Reinforcement Learnin
 InvestIQ/
 ├── pyproject.toml                   # Dependencies (uv), ruff and pytest config
 ├── uv.lock                          # Locked dependency versions
-├── .env.example                     # Template for API credentials
+├── .env.example                     # Template for API credentials and risk limits
 │
 ├── investiq/
 │   ├── cli.py                       # `investiq` command line
-│   ├── broker/                      # Alpaca API integration
-│   │   ├── authentification.py      # API key management
-│   │   ├── historical_data.py       # Historical data fetching
-│   │   ├── current_stock_data.py    # Real-time data
-│   │   ├── account.py               # Account management
-│   │   └── trading.py               # Order execution
+│   ├── settings.py                  # Settings from the environment / .env, trading gate
 │   │
 │   ├── data/                        # Dataset pipeline
-│   │   ├── download.py              # Download historical stock data
-│   │   └── build.py                 # Generate technical indicators
+│   │   ├── bars.py                  # Alpaca historical bars (alpaca-py)
+│   │   ├── store.py                 # One Parquet file of 30-minute bars per symbol
+│   │   ├── download.py              # `data download`: DJIA_SYMBOLS and refresh_all
+│   │   ├── sessions.py              # NYSE sessions; hourly and daily aggregation
+│   │   ├── dataset.py               # Point-in-time panel (`features build`)
+│   │   └── universe.py              # Reused tickers, DJIA membership by date
 │   │
-│   ├── features/                    # Feature engineering
-│   │   ├── build_features.py        # Main feature builder
-│   │   └── indicators.py            # Technical indicators (RSI, MACD, ADX)
+│   ├── features/                    # RSI, MACD and ADX
+│   │   └── indicators.py
 │   │
-│   ├── envs/                        # Gym environments for RL
-│   │   └── stock_market_env.py      # Trading environments
+│   ├── envs/                        # Gymnasium environment for PPO
+│   │   ├── portfolio_env.py         # PortfolioEnv
+│   │   └── observations.py          # make_observations
 │   │
-│   ├── train/                       # RL training
-│   │   ├── ppo.py                   # PPO training & evaluation
-│   │   └── experiments.py           # Experiments run by `investiq train`
-│   │
-│   ├── research/                    # Needs the `research` extra for the LSTM
-│   │   ├── lstm.py                  # LSTM training & evaluation
-│   │   └── my_algo.py               # Momentum experiments
-│   │
-│   └── strategies/ backtest/ risk/ live/   # Placeholders for upcoming work
+│   ├── strategies/                  # Strategy interface, baselines, PPOStrategy
+│   ├── backtest/                    # Simulator, metrics, walk-forward, gate G2, run registry, reports
+│   ├── risk/                        # Risk manager (limits from RISK_* settings)
+│   ├── live/                        # Trading loop, Alpaca broker and data adapters, store, heartbeat, alerts
+│   └── research/                    # LSTM and momentum experiments (`research` extra)
 │
-├── scripts/
-│   └── smoke_paper_api.py           # Manual check of the Alpaca paper API
 ├── tests/                           # pytest suite
+├── docs/                            # API.md, ENVIRONMENTS.md, MODELS.md
+├── Explore/                         # Jupyter notebooks (historical, not maintained)
 │
-├── data/
-│   ├── raw/DJIA/                    # Raw historical data
-│   └── processed/DJIA/              # Data with indicators
-│
-├── models/
-│   ├── PPO/                         # Saved PPO models
-│   └── LSTM/                        # Saved LSTM models
-│
-├── logs/                            # TensorBoard logs
-│   ├── PPO/
-│   └── LSTM/
-│
-└── Explore/                         # Jupyter notebooks for experimentation
+├── data/                            # Not in git. bars/30Min/<SYMBOL>.parquet, processed/<timeframe>/<field>.parquet,
+│                                    #   live/ (SQLite store, heartbeat, STOP file)
+├── models/                          # Not in git. One folder per `train ppo` run
+└── reports/                         # Not in git. One folder per `backtest` run
 ```
 
 ## Installation
@@ -121,38 +109,52 @@ mode too. Live mode also needs `--i-understand-live`.
 
 ## Usage
 
-### Step 1: Download Historical Data
+Each step reads what the previous one wrote. All commands accept `--help`.
+
+### 1. Download bars
 
 ```bash
-uv run investiq data download
+uv run investiq data download                           # the 30 DJIA symbols since 2017-01-01
+uv run investiq data download --symbols AAPL,MSFT --start 2020-01-01
 ```
 
-This downloads hourly OHLCV data for all 30 DJIA stocks from 2017-01-01 to 2024-05-01.
+Writes adjusted 30-minute bars to `data/bars/30Min/<SYMBOL>.parquet`. Needs the Alpaca keys. A symbol that fails
+is reported and the others continue; the command then exits 1.
 
-### Step 2: Build Features
+### 2. Build the dataset
 
 ```bash
-uv run investiq features build
+uv run investiq features build --timeframe 1D
 ```
 
-Generates technical indicators (RSI, MACD, ADX) for all downloaded stocks.
+Aggregates the bars to NYSE sessions (`--timeframe 1D`) or session hours (`1H`, the default), adds the
+indicators and writes one Parquet file per field to `data/processed/<timeframe>/`. Nothing is filled backwards;
+the command prints the gaps it found.
 
-### Step 3: Train Models
+### 3. Backtest
 
 ```bash
-uv run investiq train ppo-indicators --dataset aapl
+uv run investiq backtest                                # buy-hold, rebalance, trend
+uv run investiq backtest --strategies buy-hold,rebalance,trend,ppo --candidate ppo --max-drawdown 0.25
 ```
 
-Available experiments (`--dataset aapl|djia`, default `aapl`):
-| Command | Description |
-|---------|-------------|
-| `investiq train lstm` | LSTM model for price prediction (needs the `research` extra) |
-| `investiq train ppo-window` | PPO with 30-step price window as input |
-| `investiq train ppo-indicators` | PPO with technical indicators as input |
-| `investiq train ppo-multi` | PPO for multi-stock portfolio (all DJIA stocks) |
+Walk-forward folds (`--train-years`, `--test-months`), costs from `--slippage-bps` (default 5) and
+`--commission-bps` (default 0). With `--candidate` and `--max-drawdown`, gate G2 decides whether the candidate
+beats the best baseline and stays inside the drawdown limit. Results go to `reports/<run>/` (metrics, folds, gate).
 
-These experiments use the legacy pipeline and are being replaced by `investiq train ppo` and `investiq backtest`
-(see "Paper trading" below).
+### 4. Train PPO
+
+```bash
+uv run investiq train ppo --timeframe 1D --start 2018-01-01 --end 2024-01-01 --timesteps 200000
+```
+
+Trains on a date range of the processed panel with the same costs as the backtest (`--slippage-bps`,
+`--commission-bps`) and saves a run folder under `models/`. Pass that folder to
+`investiq trade --strategy ppo --model-dir ...`.
+
+### 5. Paper trading
+
+See [Paper trading](#paper-trading) below.
 
 ### Development
 
@@ -160,14 +162,6 @@ These experiments use the legacy pipeline and are being replaced by `investiq tr
 uv run pytest -q
 uv run ruff check .
 ```
-
-### Step 4: Monitor Training
-
-```bash
-tensorboard --logdir logs
-```
-
-Open http://localhost:6006 in your browser.
 
 ## Paper trading
 
@@ -211,37 +205,25 @@ sessions before it, and sends the orders to Alpaca. Start with the paper account
 State (SQLite store, heartbeat, STOP file) lives in `<INVESTIQ_DATA_DIR>/live`. Alerts go to Telegram when
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, else to the log.
 
-## Trading Environments
+## Trading environment
 
-The project includes 4 custom Gym environments in `investiq/envs/stock_market_env.py`:
-
-| Environment | Observation | Action Space | Description |
-|-------------|-------------|--------------|-------------|
-| `StockTradingWindowEnv` | Last 30 prices + position | Discrete(3) | Single stock, price window |
-| `StockTradingIndicatorsEnv` | Indicators + position | Discrete(3) | Single stock, technical indicators |
-| `MultiStockTradingEnv` | All stocks data + positions + cash | MultiDiscrete([3]*30) | 30 stocks, buy/hold/sell each |
-| `MultiStockRepartitionTradingEnv` | All stocks data + positions | Box(0,1,30) | 30 stocks, portfolio allocation |
-
-Actions: 0 = Sell, 1 = Hold, 2 = Buy
+`PortfolioEnv` (`investiq/envs/portfolio_env.py`) is the Gymnasium environment PPO trains in. See
+[docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) and [docs/MODELS.md](docs/MODELS.md).
 
 ## Technical Indicators
 
-Computed at both hourly and daily intervals:
-
-- **RSI** (Relative Strength Index): Momentum oscillator measuring speed of price changes
-- **MACD** (Moving Average Convergence Divergence): Trend-following momentum indicator
-- **ADX** (Average Directional Index): Trend strength indicator
+RSI, MACD and ADX are added as `*_hours` columns (computed on the dataset's own bars) and `*_days` columns (computed
+on daily bars; each row carries the previous completed session). The timing rules are in
+`investiq/features/indicators.py`.
 
 ## Data
 
-The project handles stock splits automatically for:
-- AAPL (4:1 split on 2020-08-31)
-- AMZN (20:1 split on 2022-06-03)
-- WMT (3:1 split on 2024-02-24)
+Bars are downloaded split- and dividend-adjusted (`Adjustment.ALL`) from the SIP feed. Tickers that were reused by
+another company are cut at their first valid date (`investiq/data/universe.py`).
 
 ## API Reference
 
-See [docs/API.md](docs/API.md) for detailed API documentation.
+See [docs/API.md](docs/API.md) for the Alpaca adapters.
 
 ## Contributing
 

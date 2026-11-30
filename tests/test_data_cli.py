@@ -53,11 +53,6 @@ def test_download_help_shows_symbols_and_start():
     assert "--symbols" in text and "--start" in text
 
 
-def test_legacy_command_is_registered():
-    result = runner.invoke(app, ["data", "download-legacy", "--help"])
-    assert result.exit_code == 0
-
-
 def test_cli_passes_symbols_and_start(clean_env, calls):
     result = runner.invoke(app, ["data", "download", "--symbols", "aapl, msft,", "--start", "2020-01-01"])
     assert result.exit_code == 0, result.output

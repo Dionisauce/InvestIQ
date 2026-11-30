@@ -22,11 +22,15 @@ Thank you for your interest in contributing to InvestIQ!
 
 ### Project Structure
 
-- **API integrations** go in `investiq/broker/`
-- **Feature engineering** goes in `investiq/features/`
-- **Trading environments** go in `investiq/envs/`
-- **Model training code** goes in `investiq/train/` (PPO) and `investiq/research/`
-- **Experiments and notebooks** go in `Explore/`
+- **Bars, dataset and sessions** go in `investiq/data/`
+- **Feature engineering** (indicators) goes in `investiq/features/`
+- **Trading environments and observations** go in `investiq/envs/`
+- **Strategies** (baselines, PPO) go in `investiq/strategies/`
+- **Backtest, metrics and gates** go in `investiq/backtest/`
+- **Risk limits** go in `investiq/risk/`
+- **Alpaca adapters and the trading loop** go in `investiq/live/`
+- **Experiments** go in `investiq/research/` and `Explore/`
+- **Tests** go in `tests/` and never use the network or real Alpaca keys; mock the alpaca-py client
 
 ### Adding New Features
 
@@ -38,29 +42,32 @@ Thank you for your interest in contributing to InvestIQ!
 
 ### Adding New Indicators
 
-To add a new technical indicator:
+1. Add the calculation in `investiq/features/indicators.py` and call it from `add_indicators`
+2. Keep the timing rule: row `t` may only use data up to the close of bar `t` (`tests/test_features_leak.py` checks this)
 
-1. Add the calculation function in `investiq/features/indicators.py`
-2. Call it from `investiq/features/build_features.py`
-3. Update the data processing in `investiq/data/build.py` if needed
+### Adding New Strategies
 
-### Adding New Environments
+1. Add a class with `name` and `target_weights(close)` in `investiq/strategies/` (see `strategies/base.py`)
+2. Register it in `BASELINES` in `investiq/backtest/walkforward.py` (for `investiq backtest`) and in `STRATEGIES` in
+   `investiq/live/runtime.py` (for `investiq trade`)
+3. Row `t` of the weights may only use `close` rows up to `t`
 
-To add a new trading environment:
+### Changing the Environment
 
-1. Create a new class in `investiq/envs/stock_market_env.py`
-2. Inherit from `gymnasium.Env`
-3. Implement `reset()`, `step()`, `_next_observation()`, `_take_action()`, `_calculate_reward()`
-4. Add evaluation function in `investiq/train/ppo.py`
+`PortfolioEnv` in `investiq/envs/portfolio_env.py` must keep executing orders through `investiq/backtest/sim.py`, so
+training and backtesting use the same fills and costs. Change observations in `investiq/envs/observations.py`.
 
 ## Testing
 
 Before submitting:
 
-1. Ensure all imports work correctly
-2. Test with a small subset of data first
-3. Verify model training completes without errors
-4. Check that saved models can be loaded and used for inference
+```bash
+uv run ruff check .
+uv run pytest -q
+```
+
+The PPO tests (`tests/test_strategies_ppo.py`, `tests/test_backtest_cli_ppo.py`) train small models and are slow
+and memory-hungry; run them on their own when you touch PPO code.
 
 ## Reporting Issues
 
@@ -74,10 +81,6 @@ When reporting issues, please include:
 ## Ideas for Contribution
 
 - [ ] Add more technical indicators (Bollinger Bands, Stochastic, etc.)
-- [ ] Implement transaction costs in environments
-- [ ] Add Sharpe ratio to reward function
-- [ ] Create a backtesting framework
-- [ ] Add unit tests
-- [ ] Implement live paper trading loop
+- [ ] Add more baseline strategies
 - [ ] Add more RL algorithms (A2C, SAC, TD3)
 - [ ] Create a web dashboard for monitoring

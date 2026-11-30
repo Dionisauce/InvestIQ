@@ -4,21 +4,31 @@ Uses the offline `exchange_calendars` XNYS calendar, so holidays, early closes (
 by the calendar. A bar's `t` is its START in UTC; an aggregated bar's `t` is its start too.
 """
 
+import logging
+from datetime import timedelta
 from functools import cache
 
 import numpy as np
 import pandas as pd
 
-BAR = pd.Timedelta(minutes=30)
-HOUR = pd.Timedelta(hours=1)
+# Built from datetime.timedelta: pd.Timedelta(minutes=30) raises NumPy's generic-timedelta DeprecationWarning
+# (pandas 2.3.3 with numpy 2.5).
+BAR = pd.Timedelta(timedelta(minutes=30))
+HOUR = pd.Timedelta(timedelta(hours=1))
+
+log = logging.getLogger(__name__)
 
 
 @cache
-def _sessions() -> tuple[pd.DatetimeIndex, pd.DatetimeIndex]:
+def xnys_sessions() -> tuple[pd.DatetimeIndex, pd.DatetimeIndex]:
+    """Opens and closes (UTC) of every XNYS session since 2016, from the offline calendar. Cached."""
     import exchange_calendars as xcals
 
     calendar = xcals.get_calendar("XNYS", start="2016-01-01")
     return pd.DatetimeIndex(calendar.opens), pd.DatetimeIndex(calendar.closes)
+
+
+_sessions = xnys_sessions  # old private name; other modules and tests still import it
 
 
 def _session_index(t: pd.Series) -> np.ndarray:
@@ -63,8 +73,26 @@ def to_hourly(df: pd.DataFrame) -> pd.DataFrame:
     return _aggregate(df, pd.Series(opens + hour * HOUR, index=df.index))
 
 
-def to_daily(df: pd.DataFrame) -> pd.DataFrame:
-    """One bar per session; `t` is the session open."""
+def to_daily(df: pd.DataFrame, require_complete: bool = False) -> pd.DataFrame:
+    """One bar per session; `t` is the session open.
+
+    With `require_complete=True`, a session whose last regular 30-minute bar (the one ending at the session close)
+    is missing is dropped, and the dropped session dates are logged as a warning: its close would not be the
+    session close.
+    """
     idx = _session_index(df["t"])
     keep = idx >= 0
-    return _aggregate(df[keep], pd.Series(_sessions()[0][idx[keep]], index=df.index[keep]))
+    df, idx = df[keep], idx[keep]
+    if require_complete:
+        closes = xnys_sessions()[1]
+        has_last = (pd.DatetimeIndex(df["t"]) + BAR == closes[idx]) if len(df) else np.zeros(0, dtype=bool)
+        incomplete = np.setdiff1d(idx, idx[has_last])
+        if len(incomplete):
+            opens = xnys_sessions()[0][incomplete].tz_convert("America/New_York")
+            log.warning(
+                "to_daily: dropped %d session(s) missing the last 30-minute bar: %s",
+                len(incomplete),
+                ", ".join(str(d) for d in opens.date),
+            )
+            df, idx = df[~np.isin(idx, incomplete)], idx[~np.isin(idx, incomplete)]
+    return _aggregate(df, pd.Series(xnys_sessions()[0][idx], index=df.index))

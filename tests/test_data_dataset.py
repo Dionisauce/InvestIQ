@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -47,7 +49,7 @@ def drop_hours(frame: pd.DataFrame, day: str, hours: list[str]) -> pd.DataFrame:
     keep = pd.Series(True, index=frame.index)
     for hour in hours:
         start = pd.Timestamp(f"{day} {hour}", tz=ET)
-        keep &= ~((local >= start) & (local < start + pd.Timedelta(hours=1)))
+        keep &= ~((local >= start) & (local < start + timedelta(hours=1)))
     return frame[keep].reset_index(drop=True)
 
 
@@ -254,12 +256,3 @@ def test_features_build_without_data_exits_1(cli_data_dir):
 
 def test_features_build_rejects_unknown_timeframe(cli_data_dir):
     assert runner.invoke(app, ["features", "build", "--timeframe", "5Min"]).exit_code == 2
-
-
-def test_legacy_builder_is_still_registered(monkeypatch):
-    from investiq.data import build
-
-    called = []
-    monkeypatch.setattr(build, "build_all", lambda: called.append(True))
-    assert runner.invoke(app, ["features", "build-legacy"]).exit_code == 0
-    assert called == [True]

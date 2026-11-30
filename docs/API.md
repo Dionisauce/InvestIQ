@@ -1,190 +1,42 @@
-# API Documentation
+# Alpaca integration
 
-This document describes the Alpaca API integration modules in `investiq/broker/`.
+All Alpaca access goes through alpaca-py. Credentials come from `investiq.settings.Settings`
+(`APCA_API_KEY_ID`, `APCA_API_SECRET_KEY`; the old `API_KEY` / `SECRET_KEY` still work), read from the environment
+or `.env`.
 
-## Authentication
+## Historical bars (`investiq/data/bars.py`)
 
-**File**: `investiq/broker/authentification.py`
+`fetch_bars(client, symbol, start, end=None, timeframe="30Min")` returns a DataFrame with the columns `t` (bar start,
+UTC), `open`, `high`, `low`, `close`, `volume`, `trade_count`, `vwap`. Bars are split- and dividend-adjusted and come
+from the SIP feed. `make_client(settings)` builds the data client and raises `MissingApiKeys` when the keys are unset.
 
-```python
-from investiq.broker.authentification import load_token
+`investiq/data/store.py` keeps one Parquet file per symbol in `<data_dir>/bars/30Min/`, and
+`investiq.data.download.refresh_all(symbols, settings, start)` refreshes them (this is what `investiq data download`
+runs).
 
-API_KEY, SECRET_KEY = load_token()
-```
+## Orders and account (`investiq/live/broker_alpaca.py`)
 
-Loads credentials from `.env` file in project root.
+`AlpacaBroker` implements the `Broker` protocol of `investiq/live/types.py`:
 
----
+| Method | Purpose |
+|--------|---------|
+| `get_clock()` | Market open/closed and next open/close |
+| `get_account()` | Equity, cash, buying power and positions |
+| `list_open_orders()` | Open orders |
+| `get_order(client_order_id)` | One order, or `None` |
+| `submit(intent)` | Market order; idempotent on `client_order_id` |
+| `cancel_all_orders()` | Cancel every open order |
+| `close_all_positions()` | Close every position |
 
-## Historical Data
+Every request has a timeout. Rate limits (429), 5xx, timeouts and connection errors are retried with backoff;
+rejections raise `OrderRejected`. In live mode the adapter refuses to start unless `check_trading_allowed` passes.
+`investiq/live/fake_broker.py` is an in-memory broker for tests and dry runs.
 
-**File**: `investiq/broker/historical_data.py`
+## Live data (`investiq/live/data_alpaca.py`)
 
-### `get_historical_data(symbol, start_date, end_date, timeframe)`
+`AlpacaDataSource.daily_closes(symbols, now, lookback_sessions)` returns the daily closes of completed sessions,
+built with the same `sessions.to_daily` as the backtest dataset. `latest_prices(symbols)` returns the latest trade price per symbol.
 
-Fetches historical OHLCV bars from Alpaca.
+## Rate limits
 
-**Parameters**:
-- `symbol` (str): Stock ticker (e.g., "AAPL")
-- `start_date` (str): Start date in "YYYY-MM-DD" format
-- `end_date` (str): End date in "YYYY-MM-DD" format
-- `timeframe` (str): Bar timeframe ("1H" for hourly, "1D" for daily)
-
-**Returns**: `pandas.DataFrame` with columns:
-- `t`: Timestamp
-- `o`: Open price
-- `h`: High price
-- `l`: Low price
-- `c`: Close price
-- `v`: Volume
-- `n`: Number of trades
-- `vw`: Volume-weighted average price
-
-**Example**:
-```python
-from investiq.broker.historical_data import get_historical_data
-
-df = get_historical_data("AAPL", "2023-01-01", "2024-01-01", "1H")
-```
-
----
-
-## Account Management
-
-**File**: `investiq/broker/account.py`
-
-### `get_account()`
-
-Returns account information including buying power, equity, and status.
-
-**Returns**: `dict` with account details
-
-### `get_account_portfolio_gain(start_date)`
-
-Calculates portfolio performance since a given date.
-
-**Parameters**:
-- `start_date` (datetime): Starting date for calculation
-
-**Returns**: `tuple(float, str)` - (gain_ratio, current_date)
-
-**Example**:
-```python
-from datetime import datetime
-from investiq.broker.account import get_account, get_account_portfolio_gain
-
-account = get_account()
-print(f"Buying Power: ${account['buying_power']}")
-
-start = datetime(2024, 1, 1)
-gain, date = get_account_portfolio_gain(start)
-print(f"Gain since {start}: {gain:.2%}")
-```
-
----
-
-## Trading
-
-**File**: `investiq/broker/trading.py`
-
-### `create_order(symbol, amount, side='buy', type='market')`
-
-Places a market order.
-
-**Parameters**:
-- `symbol` (str): Stock ticker
-- `amount` (str): Dollar amount to trade (notional order)
-- `side` (str): "buy" or "sell"
-- `type` (str): Order type (default: "market")
-
-**Returns**: `bool` - True if order successful
-
-### `get_position(symbol)`
-
-Gets current position for a symbol.
-
-**Parameters**:
-- `symbol` (str): Stock ticker
-
-**Returns**: `str` - JSON response with position details
-
-### `close_position(symbol)`
-
-Closes entire position for a symbol.
-
-**Parameters**:
-- `symbol` (str): Stock ticker
-
-**Returns**: `bool` - True if successful
-
-### `close_all_positions()`
-
-Closes all open positions.
-
-**Returns**: `str` - JSON response
-
-### `get_all_positions_repartition()`
-
-Gets portfolio allocation percentages.
-
-**Returns**: `tuple(list, list)` - (symbols, percentages)
-
-**Example**:
-```python
-from investiq.broker.trading import create_order, get_position, close_position
-
-# Buy $500 of AAPL
-success = create_order("AAPL", "500")
-
-# Check position
-position = get_position("AAPL")
-
-# Close position
-closed = close_position("AAPL")
-```
-
----
-
-## Current Stock Data
-
-**File**: `investiq/broker/current_stock_data.py`
-
-### `get_all_active_stocks()`
-
-Gets list of all tradable stocks on Alpaca.
-
-**Returns**: `list[dict]` - List of stock information
-
-### `get_latest_bars(symbols)`
-
-Gets latest minute bars for multiple symbols.
-
-**Parameters**:
-- `symbols` (str): Comma-separated ticker symbols
-
-**Returns**: `dict` - Latest bar data for each symbol
-
-**Example**:
-```python
-from investiq.broker.current_stock_data import get_latest_bars
-
-data = get_latest_bars("AAPL,MSFT,GOOGL")
-print(data["bars"]["AAPL"]["c"])  # Latest AAPL close price
-```
-
----
-
-## Rate Limits
-
-Alpaca API has rate limits. The `get_historical_data` function includes a 0.5s delay between paginated requests to avoid hitting limits.
-
-For real-time trading, consider implementing exponential backoff for failed requests.
-
-## Paper vs Live Trading
-
-All endpoints in this project use the paper trading API (`paper-api.alpaca.markets`). To switch to live trading:
-
-1. Get live API keys from Alpaca
-2. Change base URLs from `paper-api.alpaca.markets` to `api.alpaca.markets`
-
-⚠️ **Warning**: Live trading involves real money. Test thoroughly with paper trading first.
+Alpaca rate-limits API calls; the adapters retry on HTTP 429 as described above.

@@ -63,14 +63,13 @@ select = ["E", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # exchange_calendars builds pd.Timedelta("1h") and pd.Timedelta(...) at import and in its calendar code; pandas 2.3
+    # with numpy 2.5 raises NumPy's generic-timedelta DeprecationWarning there. Not our code; drop with an upgrade.
+    "ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning:exchange_calendars",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # Moved code keeps its original formatting (no logic or style edits in the restructure commit).
-"investiq/broker/*.py" = ["E501"]
-"investiq/envs/stock_market_env.py" = ["E501"]
-"investiq/train/*.py" = ["E501"]
 "investiq/research/*.py" = ["E501"]
-"investiq/data/build.py" = ["E501"]
 "investiq/features/*.py" = ["E501"]
-# Manual script: the commented-out calls need these imports.
-"scripts/smoke_paper_api.py" = ["F401"]

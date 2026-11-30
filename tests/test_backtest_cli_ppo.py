@@ -78,6 +78,26 @@ def test_train_ppo_writes_a_loadable_run_folder_under_models(saved_panel):
     assert record["bars"] == len(pd.bdate_range("2020-03-01", "2021-02-28"))  # end is exclusive
 
 
+class _Untrained:
+    def save(self, path):
+        pass
+
+
+def test_train_ppo_passes_the_costs_into_the_config(saved_panel, monkeypatch):
+    from investiq.strategies import ppo
+
+    seen = []
+    monkeypatch.setattr(ppo, "train_ppo", lambda open_, close, config: seen.append(config) or _Untrained())
+    base = ["train", "ppo", "--symbols", "AAA", "--timesteps", "10"]
+
+    assert runner.invoke(app, [*base, "--slippage-bps", "12", "--commission-bps", "3"]).exit_code == 0
+    assert runner.invoke(app, base).exit_code == 0
+    assert (seen[0].costs.slippage_bps, seen[0].costs.commission_bps) == (12.0, 3.0)
+    assert (seen[1].costs.slippage_bps, seen[1].costs.commission_bps) == (5.0, 0.0)  # same defaults as backtest
+    record = json.loads(next((saved_panel / "models").glob("*-ppo")).joinpath("config.json").read_text())["config"]
+    assert "slippage_bps" in record and "commission_bps" in record
+
+
 @pytest.mark.parametrize(
     "args",
     [["--symbols", "ZZZ"], ["--start", "2023-01-01"], ["--start", "2020-03-01", "--end", "2020-03-05"]],
@@ -96,7 +116,8 @@ def test_help_lists_the_ppo_options():
     out = runner.invoke(app, ["backtest", "--help"], terminal_width=200).output
     assert "--ppo-timesteps" in out and "--seed" in out
     out = runner.invoke(app, ["train", "ppo", "--help"], terminal_width=200).output
-    for option in ("--symbols", "--timeframe", "--start", "--end", "--timesteps", "--seed"):
+    for option in ("--symbols", "--timeframe", "--start", "--end", "--timesteps", "--seed", "--slippage-bps",
+                   "--commission-bps"):  # fmt: skip
         assert option in out
 
 
