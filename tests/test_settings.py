@@ -182,8 +182,9 @@ def test_cli_trade_live_without_flag_exits_3(monkeypatch):
 def test_cli_trade_live_with_flag_passes_gate(monkeypatch):
     live_with_everything(monkeypatch)
     result = runner.invoke(app, ["trade", "--i-understand-live"])
-    assert result.exit_code == 2
-    assert "not implemented yet" in result.output
+    assert result.exit_code == 3  # past the gate, refused for the missing --symbols
+    assert "--symbols is required" in result.output
+    assert "--i-understand-live" not in result.output
 
 
 def test_cli_trade_invalid_setting_exits_3(monkeypatch):
@@ -192,8 +193,8 @@ def test_cli_trade_invalid_setting_exits_3(monkeypatch):
     assert result.exit_code == 3
 
 
-def test_cli_trade_paper_with_keys_exits_2(monkeypatch):
+def test_cli_trade_paper_with_keys_but_no_risk_limits_exits_3(monkeypatch):
     keys(monkeypatch)
-    result = runner.invoke(app, ["trade"])
-    assert result.exit_code == 2
-    assert "not implemented yet" in result.output
+    result = runner.invoke(app, ["trade", "--symbols", "AAPL"])
+    assert result.exit_code == 3
+    assert "unset risk limits" in result.output
