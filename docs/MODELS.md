@@ -1,227 +1,59 @@
-# Models Documentation
-
-This document describes the ML/RL models implemented in InvestIQ.
-
-## Overview
-
-InvestIQ implements two main approaches:
-1. **Supervised Learning (LSTM)**: Predict future prices, then trade based on predictions
-2. **Reinforcement Learning (PPO)**: Learn trading policy directly from market interactions
-
----
-
-## LSTM Model
-
-**File**: `investiq/research/lstm.py`
-
-### Architecture
-
-```
-Input (window_size, n_features)
-    │
-    ▼
-LSTM (128 units, return_sequences=True)
-    │
-    ▼
-LSTM (128 units)
-    │
-    ▼
-Dense (1 unit) → Predicted price
-```
-
-### Training
-
-```python
-train_LSTM_model(df_train, df_val, features_column, model_name, epochs=100)
-```
-
-**Parameters**:
-- `df_train`: Training DataFrame
-- `df_val`: Validation DataFrame
-- `features_column`: List of column names to use as features (e.g., `['c', 'n', 'v']`)
-- `model_name`: Name for saving the model
-- `epochs`: Number of training epochs
-
-**Outputs**:
-- Model saved to `models/LSTM/{model_name}.keras`
-- Scaler saved to `models/LSTM/scaler_{model_name}.pkl`
-
-### Trading Strategy
-
-The LSTM model predicts the next price. Trading decisions:
-- If predicted price > current price → Buy
-- If predicted price < current price → Sell
-
-### Evaluation Metrics
-
-- Direction accuracy: % of correct up/down predictions
-- Portfolio value over time vs baseline (buy-and-hold)
-
----
-
-## PPO Models
-
-**File**: `investiq/train/ppo.py`
-
-PPO (Proximal Policy Optimization) is a policy gradient RL algorithm that learns to maximize cumulative rewards.
-
-### Training Configuration
-
-```python
-PPO(
-    policy="MlpPolicy",
-    env=env,
-    device='cuda',
-    n_steps=2048,
-    n_epochs=10,
-    learning_rate=0.0001,
-    batch_size=128
-)
-```
-
-### Environment Variants
-
-#### 1. Window Environment (`StockTradingWindowEnv`)
-
-**Observation**: Last 30 closing prices + current position (31 values)
-
-**Use case**: Learn patterns from raw price movements
-
-```python
-train_PPO_window(data_train, data_test, date_test)
-```
-
-#### 2. Indicators Environment (`StockTradingIndicatorsEnv`)
-
-**Observation**: Current price + all technical indicators + position
-
-**Use case**: Learn from engineered features (RSI, MACD, ADX)
-
-```python
-train_PPO_indicators(data_train, data_test, date_test)
-```
-
-#### 3. Multi-Stock Environment (`MultiStockTradingEnv`)
-
-**Observation**: All 30 stocks' data + positions + invested amounts + cash
-
-**Action**: Buy/Hold/Sell for each of 30 stocks (MultiDiscrete)
-
-**Use case**: Portfolio management across multiple stocks
-
-```python
-train_PPO_MultiActions(data_train, data_test, date_test)
-```
-
-#### 4. Portfolio Allocation Environment (`MultiStockRepartitionTradingEnv`)
-
-**Observation**: All stocks' data + positions + invested amounts
-
-**Action**: Continuous allocation percentages (must sum to 1)
-
-**Use case**: Optimal portfolio weight allocation
-
----
-
-## Reward Functions
-
-All environments use the same basic reward:
-
-```python
-reward = portfolio_value_now - portfolio_value_previous
-```
-
-This encourages the agent to maximize portfolio growth at each step.
-
-### Potential Improvements
-
-1. **Risk-adjusted returns**:
-   ```python
-   sharpe_ratio = (returns - risk_free_rate) / std(returns)
-   ```
-
-2. **Drawdown penalty**:
-   ```python
-   reward = returns - lambda * max_drawdown
-   ```
-
-3. **Transaction cost penalty**:
-   ```python
-   reward = returns - transaction_cost * abs(position_change)
-   ```
-
----
-
-## Model Comparison
-
-| Model | Pros | Cons |
-|-------|------|------|
-| LSTM | Interpretable predictions, fast inference | Doesn't optimize for trading directly |
-| PPO Window | Learns from raw data | May overfit to specific patterns |
-| PPO Indicators | Uses domain knowledge | Indicator selection matters |
-| PPO Multi-Stock | Diversification | Large action space, slower training |
-
----
-
-## Hyperparameter Tuning
-
-Key hyperparameters to tune:
-
-### LSTM
-- `window_size`: 30 (default), try 10-60
-- `lstm_units`: 128 (default), try 64-256
-- `learning_rate`: 0.001 (default)
-- `epochs`: 100 (default), monitor validation loss
-
-### PPO
-- `n_steps`: 2048 (default), steps before update
-- `learning_rate`: 0.0001 (default), try 1e-5 to 1e-3
-- `batch_size`: 128 (default)
-- `n_epochs`: 10 (default), PPO update epochs
-- `ent_coef`: 0.0 (default), try 0.001-0.01 for exploration
-
----
-
-## Loading and Using Trained Models
-
-### LSTM
-
-```python
-import tensorflow as tf
-import joblib
-
-model = tf.keras.models.load_model('models/LSTM/AAPL_1H_cnv.keras')
-scaler = joblib.load('models/LSTM/scaler_AAPL_1H_cnv.pkl')
-
-# Prepare input (window_size, n_features)
-X = scaler.transform(data[['c', 'n', 'v']])
-X = X[-30:].reshape(1, 30, 3)
-
-prediction = model.predict(X)
-```
-
-### PPO
-
-```python
-from stable_baselines3 import PPO
-
-model = PPO.load("models/PPO/indicators_1H_1D")
-
-obs = env.reset()
-action, _ = model.predict(obs)
-```
-
----
-
-## TensorBoard Monitoring
-
-Training logs are saved to `logs/PPO/` and `logs/LSTM/`.
+# Models
+
+## PPO allocation policy
+
+Code: `investiq/strategies/ppo.py`. Environment: [ENVIRONMENTS.md](ENVIRONMENTS.md).
+
+`PPOStrategy` implements the same `Strategy` interface as the baselines (`buy-hold`, `rebalance`, `trend`):
+`target_weights(close)` returns one row of target weights per bar, and row `t` uses `close` rows up to `t` only.
+
+- **Policy input**: the `make_observations` rows of `PortfolioEnv(include_weights=False)`. The policy does not see
+  its own portfolio, so `simulate(open, close, strategy.target_weights(close))` reproduces what it trained on.
+- **Algorithm**: stable-baselines3 `PPO("MlpPolicy")` on CPU, wrapped in `VecNormalize` (observations and reward).
+  At inference the normaliser is frozen and the action is the deterministic mean, turned into weights by the
+  environment's softmax with the availability mask.
+- **Costs**: reach the policy through the reward (log equity ratio after costs), using `PPOConfig.costs`.
+
+### Configuration (`PPOConfig`)
+
+| Field | Default |
+|-------|---------|
+| `total_timesteps` | required |
+| `window` | 20 |
+| `seed` | 0 |
+| `n_steps` | 2048 (capped at `total_timesteps`) |
+| `batch_size` | 256 (capped at `n_steps`) |
+| `learning_rate` | 3e-4 |
+| `gamma` | 0.99 |
+| `costs` | `CostModel()`: 5 bps slippage, 0 commission |
+| `initial_cash` | 10,000 |
+
+### Training and saving
 
 ```bash
-tensorboard --logdir logs
+uv run investiq train ppo --timeframe 1D --start 2018-01-01 --end 2024-01-01 \
+    --timesteps 200000 --slippage-bps 5 --commission-bps 0
 ```
 
-Metrics to monitor:
-- `reward_mean`: Average reward per episode
-- `loss`: Policy loss (PPO) or MSE loss (LSTM)
-- `entropy_loss`: Exploration metric (PPO)
+The run folder under `models/` holds `model.zip`, `vecnormalize.pkl`, `ppo_config.json` and the registry's
+`config.json` (git commit, data hash). `model.zip` and `vecnormalize.pkl` are pickles: load only files this code
+wrote.
+
+```python
+from investiq.strategies.ppo import PPOStrategy
+
+strategy = PPOStrategy.load("models/<run folder>")
+weights = strategy.target_weights(close)   # close must have the training columns, in order
+```
+
+### Evaluation
+
+`investiq backtest --strategies buy-hold,rebalance,trend,ppo --candidate ppo --max-drawdown 0.25` trains a new PPO
+on each fold's training window and tests it on the fold's test window, next to the baselines. Gate G2 passes when
+PPO's Sharpe beats the best baseline in more than half of the folds and its worst fold drawdown stays within the
+limit.
+
+## LSTM (research)
+
+`investiq/research/lstm.py` holds an earlier LSTM price-prediction experiment. It needs the `research` extra
+(`uv sync --extra research`) and is not connected to the CLI, the backtest or the trading loop.
