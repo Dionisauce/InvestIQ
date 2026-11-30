@@ -359,23 +359,117 @@ def live_check_heartbeat(
     raise typer.Exit(1)
 
 
+def _refuse(command: str, message: str) -> typer.Exit:
+    typer.echo(f"{command}: refused: {message}", err=True)
+    return typer.Exit(3)
+
+
 @app.command()
 def trade(
+    strategy: str = typer.Option("rebalance", "--strategy", help="buy-hold, rebalance, trend or ppo."),
+    symbols: str = typer.Option(
+        None, "--symbols", help="Comma-separated tickers to trade (all in RISK_ALLOWED_SYMBOLS)."
+    ),
+    weights: str = typer.Option(
+        None, "--weights", help="SYMBOL=weight,... for buy-hold, rebalance or trend (default: equal)."
+    ),
+    model_dir: Path = typer.Option(
+        None, "--model-dir", help="Run folder of a trained PPO model (with --strategy ppo)."
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Decide and report the planned orders, submit nothing."),
     i_understand_live: bool = typer.Option(False, "--i-understand-live", help="Required to trade with real money."),
+    poll_interval: float = typer.Option(60.0, "--poll-interval", help="Seconds between loop iterations."),
 ) -> None:
-    """Run the trading loop (not implemented yet). Checks the paper/live gate first."""
+    """Run the trading loop until Ctrl-C or the kill switch. Exit 3 when the configuration does not allow it."""
+    import logging
+
     from pydantic import ValidationError
 
+    from investiq.live import runtime
     from investiq.settings import Settings, TradingNotAllowed, check_trading_allowed
 
+    if strategy not in runtime.STRATEGIES:
+        raise typer.BadParameter(f"choose from {', '.join(runtime.STRATEGIES)}", param_hint="--strategy")
+    if poll_interval <= 0:
+        raise typer.BadParameter("must be > 0", param_hint="--poll-interval")
     try:
-        check_trading_allowed(Settings(), i_understand_live)
+        settings = Settings()
+        check_trading_allowed(settings, i_understand_live)
     except ValidationError as exc:
         reason = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
-        typer.echo(f"trade: refused: invalid settings: {reason}", err=True)
-        raise typer.Exit(3) from exc
+        raise _refuse("trade", f"invalid settings: {reason}") from exc
     except TradingNotAllowed as exc:
-        typer.echo(f"trade: refused: {exc}", err=True)
-        raise typer.Exit(3) from exc
-    typer.echo("trade: not implemented yet (task 3.x)", err=True)
-    raise typer.Exit(2)
+        raise _refuse("trade", str(exc)) from exc
+    try:
+        names = runtime.parse_symbols(symbols)
+        engine = runtime.build_engine(
+            settings,
+            strategy_name=strategy,
+            symbols=names,
+            weights=runtime.parse_weights(weights, names),
+            model_dir=model_dir,
+            dry_run=dry_run,
+            confirm_live=i_understand_live,
+            poll_interval=poll_interval,
+        )
+    except runtime.Refused as exc:
+        raise _refuse("trade", str(exc)) from exc
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    typer.echo(
+        f"trade: {settings.trading_mode.upper()} | strategy {strategy} | symbols {','.join(names)} | "
+        f"store {runtime.live_paths(settings).store} | {'DRY RUN, no orders sent' if dry_run else 'orders ARE sent'}"
+    )
+    if not engine.startup():
+        reason = runtime.halt_reason_of(settings) or "startup refused"
+        raise _refuse("trade", f"halted: {reason}; fix it, then `investiq live resume --yes`")
+    try:
+        engine.run()
+    except KeyboardInterrupt:
+        typer.echo("trade: stopped by Ctrl-C. No kill, no halt: open orders and positions are left as they are.")
+
+
+@live_app.command("kill")
+def live_kill(
+    flatten: bool = typer.Option(False, "--flatten", help="Also close every open position."),
+) -> None:
+    """Kill switch: STOP file, cancel all open orders at the broker, halt the store, alert. Needs no running engine."""
+    from investiq.live import runtime
+    from investiq.settings import Settings
+
+    problems = runtime.kill_switch(Settings(), flatten=flatten)
+    typer.echo("kill: STOP file written, store halted, alert sent" + (" (flatten)" if flatten else ""))
+    if problems:
+        typer.echo("kill: NOT DONE at the broker: " + "; ".join(problems), err=True)
+        typer.echo("kill: a running engine still cancels on its next tick; check the broker by hand.", err=True)
+        raise typer.Exit(1)
+    typer.echo("kill: all open orders cancelled" + (", all positions closed" if flatten else ""))
+
+
+@live_app.command("resume")
+def live_resume(
+    yes: bool = typer.Option(False, "--yes", help="Confirm clearing the STOP file and the halt flag."),
+) -> None:
+    """Clear the STOP file and the halt flag. Does not start trading."""
+    from investiq.live import runtime
+    from investiq.settings import Settings
+
+    if not yes:
+        typer.echo("resume: refused: pass --yes to clear the STOP file and the halt flag", err=True)
+        raise typer.Exit(1)
+    cleared = runtime.resume(Settings())
+    typer.echo("\n".join(f"resume: {c}" for c in cleared) if cleared else "resume: nothing to clear")
+    typer.echo("resume: trading is not started; run `investiq trade` for that")
+
+
+@live_app.command("status")
+def live_status(
+    broker: bool = typer.Option(False, "--broker", help="Also ask the broker for account and open orders."),
+) -> None:
+    """Show mode, halt, STOP file, heartbeat age, pending orders and last equity. Read-only."""
+    from investiq.live import runtime
+    from investiq.settings import Settings
+
+    lines, ok = runtime.status_lines(Settings(), with_broker=broker)
+    typer.echo("\n".join(lines))
+    if not ok:
+        raise typer.Exit(1)
