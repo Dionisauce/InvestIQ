@@ -85,7 +85,22 @@ def backtest() -> None:
 
 
 @app.command()
-def trade() -> None:
-    """Run the trading loop (not implemented yet)."""
+def trade(
+    i_understand_live: bool = typer.Option(False, "--i-understand-live", help="Required to trade with real money."),
+) -> None:
+    """Run the trading loop (not implemented yet). Checks the paper/live gate first."""
+    from pydantic import ValidationError
+
+    from investiq.settings import Settings, TradingNotAllowed, check_trading_allowed
+
+    try:
+        check_trading_allowed(Settings(), i_understand_live)
+    except ValidationError as exc:
+        reason = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
+        typer.echo(f"trade: refused: invalid settings: {reason}", err=True)
+        raise typer.Exit(3) from exc
+    except TradingNotAllowed as exc:
+        typer.echo(f"trade: refused: {exc}", err=True)
+        raise typer.Exit(3) from exc
     typer.echo("trade: not implemented yet (task 3.x)", err=True)
     raise typer.Exit(2)

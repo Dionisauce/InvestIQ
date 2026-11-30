@@ -30,8 +30,7 @@ def test_subcommand_help(args):
     assert result.exit_code == 0
 
 
-@pytest.mark.parametrize("command", ["backtest", "trade"])
-def test_unimplemented_commands_exit_2(command):
-    result = runner.invoke(app, [command])
+def test_backtest_not_implemented_exits_2():
+    result = runner.invoke(app, ["backtest"])
     assert result.exit_code == 2
     assert "not implemented yet" in result.output

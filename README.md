@@ -99,9 +99,25 @@ cp .env.example .env
 
 4. Edit `.env` with your credentials:
 ```
-API_KEY="your_alpaca_api_key"
-SECRET_KEY="your_alpaca_secret_key"
+APCA_API_KEY_ID="your_alpaca_api_key"
+APCA_API_SECRET_KEY="your_alpaca_secret_key"
 ```
+
+The old names `API_KEY` and `SECRET_KEY` still work. Never commit `.env`.
+
+Other settings (all optional unless noted, see `.env.example`):
+
+| Variable | Meaning |
+|----------|---------|
+| `TRADING_MODE` | `paper` (default) or `live` |
+| `INVESTIQ_DATA_DIR` | Data folder, default `data` |
+| `RISK_MAX_POSITION_PCT`, `RISK_MAX_GROSS_EXPOSURE_PCT`, `RISK_MAX_DAILY_LOSS_PCT` | Percent of equity, `0 < x <= 100` |
+| `RISK_MAX_ORDER_NOTIONAL` | Max value of one order, `> 0` |
+| `RISK_MAX_ORDERS_PER_DAY` | Integer `> 0` |
+| `RISK_ALLOWED_SYMBOLS` | Comma-separated symbols the bot may trade |
+
+`investiq trade` refuses to start (exit code 3) when the keys are missing. In live mode it also needs
+`--i-understand-live` and every `RISK_*` value set.
 
 ## Usage
 
@@ -135,7 +151,8 @@ Available experiments (`--dataset aapl|djia`, default `aapl`):
 | `investiq train ppo-indicators` | PPO with technical indicators as input |
 | `investiq train ppo-multi` | PPO for multi-stock portfolio (all DJIA stocks) |
 
-`investiq backtest` and `investiq trade` are placeholders and exit with code 2 until they are implemented.
+`investiq backtest` and `investiq trade` are placeholders and exit with code 2 until they are implemented
+(`trade` exits with code 3 first if the configuration does not allow trading).
 
 ### Development
 
