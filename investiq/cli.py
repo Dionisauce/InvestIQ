@@ -5,6 +5,7 @@ and works without the `research` extra.
 """
 
 from enum import Enum
+from pathlib import Path
 
 import typer
 
@@ -141,11 +142,112 @@ def train_ppo_multi(dataset: Dataset = _DATASET_OPTION) -> None:
     _train("ppo-multi", dataset)
 
 
+def _split(text: str | None) -> list[str]:
+    return [s.strip() for s in text.split(",") if s.strip()] if text else []
+
+
 @app.command()
-def backtest() -> None:
-    """Run a backtest (not implemented yet)."""
-    typer.echo("backtest: not implemented yet (task 2.x)", err=True)
-    raise typer.Exit(2)
+def backtest(
+    timeframe: Timeframe = typer.Option(Timeframe.daily, "--timeframe", help="Bar size of the panel."),
+    symbols: str = typer.Option(
+        None, "--symbols", help="Comma-separated tickers to trade (default: every symbol in the panel)."
+    ),
+    strategies: str = typer.Option(
+        "buy-hold,rebalance,trend", "--strategies", help="Comma-separated: buy-hold, rebalance, trend."
+    ),
+    benchmark: str = typer.Option(None, "--benchmark", help="Panel symbol to compare against (buy and hold)."),
+    initial_cash: float = typer.Option(10_000.0, "--initial-cash", help="Cash at the start of every fold."),
+    slippage_bps: float = typer.Option(5.0, "--slippage-bps", help="Slippage per fill, in basis points."),
+    commission_bps: float = typer.Option(
+        0.0, "--commission-bps", help="Commission on traded notional, in basis points."
+    ),
+    train_years: int = typer.Option(2, "--train-years", help="Length of each training window."),
+    test_months: int = typer.Option(
+        6, "--test-months", help="Length of each test window; folds step by the same amount."
+    ),
+    candidate: str = typer.Option(
+        None, "--candidate", help="Strategy to check against gate G2; the other strategies are its baselines."
+    ),
+    max_drawdown: float = typer.Option(
+        None, "--max-drawdown", help="G2 limit on the worst fold drawdown, as a fraction (0.25 = 25%)."
+    ),
+) -> None:
+    """Walk-forward backtest of the baseline strategies; writes a run folder under reports/."""
+    import pandas as pd
+
+    from investiq.backtest.gate import evaluate_g2
+    from investiq.backtest.metrics import BARS_PER_YEAR
+    from investiq.backtest.registry import new_run
+    from investiq.backtest.report import write_report
+    from investiq.backtest.sim import CostModel
+    from investiq.backtest.walkforward import BASELINES, folds_markdown, make_folds, run_walk_forward
+    from investiq.data.dataset import Panel, load_panel
+    from investiq.settings import Settings
+
+    names = _split(strategies)
+    unknown = sorted(set(names) - set(BASELINES))
+    if not names or unknown:
+        raise typer.BadParameter(f"choose from {', '.join(BASELINES)}", param_hint="--strategies")
+    if (candidate is None) != (max_drawdown is None):
+        raise typer.BadParameter("--candidate and --max-drawdown go together", param_hint="--candidate")
+    if candidate is not None and (candidate not in names or len(names) < 2):
+        raise typer.BadParameter(
+            "the candidate must be one of --strategies, with at least one other as baseline", param_hint="--candidate"
+        )
+
+    data_dir = Settings().data_dir
+    try:
+        panel = load_panel(data_dir, timeframe.value)
+    except FileNotFoundError as exc:
+        typer.echo(f"backtest: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    wanted = [s.upper() for s in _split(symbols)] or panel.symbols
+    requested = set(wanted) | ({benchmark.upper()} if benchmark else set())
+    missing = sorted(requested - set(panel.symbols))
+    if missing:
+        typer.echo(f"backtest: not in the panel: {', '.join(missing)}", err=True)
+        raise typer.Exit(1)
+    bench = panel.fields["close"][benchmark.upper()] if benchmark else None
+    traded = Panel(timeframe.value, {name: frame[wanted] for name, frame in panel.fields.items()})
+
+    try:
+        folds = make_folds(traded.index, train_years=train_years, test_months=test_months, step_months=test_months)
+        result = run_walk_forward(
+            {name: BASELINES[name] for name in names},
+            traded,
+            folds,
+            CostModel(commission_bps=commission_bps, slippage_bps=slippage_bps),
+            initial_cash,
+            BARS_PER_YEAR[timeframe.value],
+            bench,
+        )
+        decision = None
+        if candidate is not None:
+            decision = evaluate_g2(result, candidate, [n for n in names if n != candidate], max_drawdown)
+    except ValueError as exc:
+        typer.echo(f"backtest: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+    config = {
+        "timeframe": timeframe.value, "symbols": wanted, "strategies": names, "benchmark": benchmark,
+        "initial_cash": initial_cash, "slippage_bps": slippage_bps, "commission_bps": commission_bps,
+        "train_years": train_years, "test_months": test_months, "candidate": candidate, "max_drawdown": max_drawdown,
+    }  # fmt: skip
+    files = sorted((Path(data_dir) / "processed" / timeframe.value).glob("*.parquet"))
+    run = new_run("backtest", config, data_dir, data_files=files)
+    write_report(result.stitched, result.stitched_metrics, run.path)
+    (run.path / "folds.md").write_text(folds_markdown(result))
+    if decision is not None:
+        verdict = "PASS" if decision.passed else "FAIL"
+        gate = f"G2 {verdict} for {candidate}\n\n" + "\n".join(f"- {r}" for r in decision.reasons) + "\n"
+        (run.path / "gate.md").write_text(gate)
+
+    first, last = pd.Timestamp(folds[0].test_start).date(), pd.Timestamp(folds[-1].test_end).date()
+    typer.echo(f"backtest: {len(folds)} folds, test windows {first} .. {last}")
+    typer.echo(f"run dir: {run.path}")
+    typer.echo((run.path / "metrics.md").read_text())
+    if decision is not None:
+        typer.echo(gate)
 
 
 @app.command()
