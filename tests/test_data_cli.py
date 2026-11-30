@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from typer.testing import CliRunner
 
@@ -46,7 +48,9 @@ def calls(monkeypatch):
 def test_download_help_shows_symbols_and_start():
     result = runner.invoke(app, ["data", "download", "--help"])
     assert result.exit_code == 0
-    assert "--symbols" in result.output and "--start" in result.output
+    # Rich styles help output on GitHub Actions; the escape codes split "--symbols" in the raw text.
+    text = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "--symbols" in text and "--start" in text
 
 
 def test_legacy_command_is_registered():
