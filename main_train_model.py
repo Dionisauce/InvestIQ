@@ -6,11 +6,11 @@ from stable_baselines3.common.vec_env import VecNormalize, DummyVecEnv
 # from sb3_contrib import RecurrentPPO
 import tensorflow as tf
 
-from environnement.stock_market_env import StockTradingWindowEnv, StockTradingIndicatorsEnv, MultiStockTradingEnv, MultiStockRepartitionTradingEnv
-from models.train_model_PPO import train_model
-from models.train_model_PPO import evaluate_model_window, evaluate_model_indicators, evaluate_model_multi_actions
-from models.train_LSTM_model import train_LSTM_model, display_prediction, custom_loss
-from models.train_LSTM_model import evaluate_model as evaluate_model_LSTM
+from src.environnement.stock_market_env import StockTradingWindowEnv, StockTradingIndicatorsEnv, MultiStockTradingEnv, MultiStockRepartitionTradingEnv
+from src.models.train_model_PPO import train_model
+from src.models.train_model_PPO import evaluate_model_window, evaluate_model_indicators, evaluate_model_multi_actions
+from src.models.train_LSTM_model import train_LSTM_model, display_prediction, custom_loss
+from src.models.train_LSTM_model import evaluate_model as evaluate_model_LSTM
 
 
 def get_data_AAPL():

@@ -2,7 +2,7 @@ import pandas as pd
 import os
 import glob
 
-from features.build_features import add_indicators
+from src.features.build_features import add_indicators
 
 def cancel_stock_split(df, name):
     list_split_by_name = {

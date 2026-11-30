@@ -2,7 +2,7 @@ import requests
 import json
 from datetime import datetime, timezone
 
-from API.authentification import load_token
+from src.API.authentification import load_token
 
 
 def get_account():

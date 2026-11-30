@@ -1,4 +1,4 @@
-from API.historical_data import get_historical_data
+from src.API.historical_data import get_historical_data
 
 def get_DJIA_history():
     symbols = ["AMZN",
@@ -33,7 +33,7 @@ def get_DJIA_history():
                "DOW"]
     for symbol in symbols:
         historical_data_1H_df = get_historical_data(symbol, "2017-01-01", "2024-05-01", "1H")
-        historical_data_1H_df.to_csv(f"data/raw/historical_data_bars_1H_{symbol}.csv", index=False)
+        historical_data_1H_df.to_csv(f"data/raw/DJIA/historical_data_bars_1H_{symbol}.csv", index=False)
 
 def get_symbols_history(symbols):
     for symbol in symbols:

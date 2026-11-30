@@ -3,7 +3,7 @@ import requests
 import pandas as pd
 import time
 
-from API.authentification import load_token
+from src.API.authentification import load_token
 
 
 def get_historical_data(symbol, start_date, end_date, timeframe):

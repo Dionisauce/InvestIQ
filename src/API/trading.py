@@ -1,7 +1,7 @@
 import requests
 import json
 
-from API.authentification import load_token
+from src.API.authentification import load_token
 
 def get_all_positions_repartition():
     API_KEY, SECRET_KEY = load_token()
