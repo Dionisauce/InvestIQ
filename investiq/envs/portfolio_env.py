@@ -48,6 +48,7 @@ class PortfolioEnv(gym.Env):
         costs: CostModel = CostModel(),
         min_trade_notional: float = 1.0,
         window: int = 20,
+        include_weights: bool = True,
     ) -> None:
         super().__init__()
         n_bars, n_sym = open_.shape if isinstance(open_, pd.DataFrame) else (0, 0)
@@ -77,9 +78,10 @@ class PortfolioEnv(gym.Env):
         self.costs = costs
         self.min_trade_notional = min_trade_notional
         self.n_bars, self.n_symbols = n_bars, n_sym
+        self.include_weights = include_weights
 
         self.action_space = spaces.Box(-np.inf, np.inf, shape=(n_sym + 1,), dtype=np.float32)
-        size = n_sym * observations.shape[2] + n_sym + 1
+        size = n_sym * observations.shape[2] + (n_sym + 1 if include_weights else 0)
         self.observation_space = spaces.Box(-np.inf, np.inf, shape=(size,), dtype=np.float32)
         self._t = 0
         self._state: ExecState | None = None
@@ -93,6 +95,8 @@ class PortfolioEnv(gym.Env):
 
     def _observation(self) -> np.ndarray:
         flat = self._obs[self._t].reshape(-1)
+        if not self.include_weights:  # stateless policy: the observation is a function of prices only
+            return flat.astype(np.float32)
         return np.concatenate([flat, self._weights()]).astype(np.float32)
 
     def reset(self, *, seed: int | None = None, options: dict | None = None, start_index: int = 0):

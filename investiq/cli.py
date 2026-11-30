@@ -142,6 +142,73 @@ def train_ppo_multi(dataset: Dataset = _DATASET_OPTION) -> None:
     _train("ppo-multi", dataset)
 
 
+@train_app.command("ppo")
+def train_ppo_command(
+    symbols: str = typer.Option(
+        None, "--symbols", help="Comma-separated tickers (default: every symbol in the panel)."
+    ),
+    timeframe: Timeframe = typer.Option(Timeframe.daily, "--timeframe", help="Bar size of the panel."),
+    start: str = typer.Option(None, "--start", help="First bar to train on (YYYY-MM-DD; default: the panel start)."),
+    end: str = typer.Option(None, "--end", help="Train before this day (YYYY-MM-DD; default: the panel end)."),
+    timesteps: int = typer.Option(200_000, "--timesteps", help="PPO environment steps."),
+    seed: int = typer.Option(0, "--seed", help="Random seed."),
+) -> None:
+    """Train the PPO allocation policy on a date range of the processed panel; saves a run folder under models/."""
+    import pandas as pd
+
+    from investiq.backtest.registry import new_run
+    from investiq.data.dataset import load_panel
+    from investiq.settings import Settings
+    from investiq.strategies.ppo import PPOConfig, train_ppo
+
+    if timesteps < 1:
+        raise typer.BadParameter("must be >= 1", param_hint="--timesteps")
+    data_dir = Settings().data_dir
+    try:
+        panel = load_panel(data_dir, timeframe.value)
+    except FileNotFoundError as exc:
+        typer.echo(f"train ppo: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    wanted = [s.upper() for s in _split(symbols)] or panel.symbols
+    missing = sorted(set(wanted) - set(panel.symbols))
+    if missing:
+        typer.echo(f"train ppo: not in the panel: {', '.join(missing)}", err=True)
+        raise typer.Exit(1)
+
+    def bound(value: str | None, name: str) -> pd.Timestamp | None:
+        if value is None:
+            return None
+        try:
+            ts = pd.Timestamp(value)
+        except ValueError as exc:
+            raise typer.BadParameter(f"{value!r} is not a date", param_hint=name) from exc
+        return ts if panel.index.tz is None or ts.tzinfo else ts.tz_localize(panel.index.tz)
+
+    first, stop = bound(start, "--start"), bound(end, "--end")
+    keep = pd.Series(True, index=panel.index)
+    if first is not None:
+        keep &= panel.index >= first
+    if stop is not None:
+        keep &= panel.index < stop
+    open_, close = (panel.fields[name].loc[keep.to_numpy(), wanted] for name in ("open", "close"))
+    config = PPOConfig(total_timesteps=timesteps, seed=seed)
+    try:
+        strategy = train_ppo(open_, close, config)
+    except ValueError as exc:
+        typer.echo(f"train ppo: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+    record = {
+        "timeframe": timeframe.value, "symbols": wanted, "start": start, "end": end,
+        "timesteps": timesteps, "seed": seed, "bars": len(close),
+    }  # fmt: skip
+    files = sorted((Path(data_dir) / "processed" / timeframe.value).glob("*.parquet"))
+    run = new_run("ppo", record, data_dir, root=Path("models"), data_files=files)
+    strategy.save(run.path)
+    typer.echo(f"train ppo: {len(close)} bars, {len(wanted)} symbols, {timesteps} steps")
+    typer.echo(f"run dir: {run.path}")
+
+
 def _split(text: str | None) -> list[str]:
     return [s.strip() for s in text.split(",") if s.strip()] if text else []
 
@@ -153,7 +220,7 @@ def backtest(
         None, "--symbols", help="Comma-separated tickers to trade (default: every symbol in the panel)."
     ),
     strategies: str = typer.Option(
-        "buy-hold,rebalance,trend", "--strategies", help="Comma-separated: buy-hold, rebalance, trend."
+        "buy-hold,rebalance,trend", "--strategies", help="Comma-separated: buy-hold, rebalance, trend, ppo."
     ),
     benchmark: str = typer.Option(None, "--benchmark", help="Panel symbol to compare against (buy and hold)."),
     initial_cash: float = typer.Option(10_000.0, "--initial-cash", help="Cash at the start of every fold."),
@@ -171,8 +238,10 @@ def backtest(
     max_drawdown: float = typer.Option(
         None, "--max-drawdown", help="G2 limit on the worst fold drawdown, as a fraction (0.25 = 25%)."
     ),
+    ppo_timesteps: int = typer.Option(200_000, "--ppo-timesteps", help="PPO steps per fold (with --strategies ppo)."),
+    seed: int = typer.Option(0, "--seed", help="PPO random seed (with --strategies ppo)."),
 ) -> None:
-    """Walk-forward backtest of the baseline strategies; writes a run folder under reports/."""
+    """Walk-forward backtest of the baselines and PPO; writes a run folder under reports/."""
     import pandas as pd
 
     from investiq.backtest.gate import evaluate_g2
@@ -180,14 +249,22 @@ def backtest(
     from investiq.backtest.registry import new_run
     from investiq.backtest.report import write_report
     from investiq.backtest.sim import CostModel
-    from investiq.backtest.walkforward import BASELINES, folds_markdown, make_folds, run_walk_forward
+    from investiq.backtest.walkforward import (
+        STRATEGY_NAMES,
+        folds_markdown,
+        make_factories,
+        make_folds,
+        run_walk_forward,
+    )
     from investiq.data.dataset import Panel, load_panel
     from investiq.settings import Settings
 
     names = _split(strategies)
-    unknown = sorted(set(names) - set(BASELINES))
+    unknown = sorted(set(names) - set(STRATEGY_NAMES))
     if not names or unknown:
-        raise typer.BadParameter(f"choose from {', '.join(BASELINES)}", param_hint="--strategies")
+        raise typer.BadParameter(f"choose from {', '.join(STRATEGY_NAMES)}", param_hint="--strategies")
+    if ppo_timesteps < 1:
+        raise typer.BadParameter("must be >= 1", param_hint="--ppo-timesteps")
     if (candidate is None) != (max_drawdown is None):
         raise typer.BadParameter("--candidate and --max-drawdown go together", param_hint="--candidate")
     if candidate is not None and (candidate not in names or len(names) < 2):
@@ -212,11 +289,12 @@ def backtest(
 
     try:
         folds = make_folds(traded.index, train_years=train_years, test_months=test_months, step_months=test_months)
+        costs = CostModel(commission_bps=commission_bps, slippage_bps=slippage_bps)
         result = run_walk_forward(
-            {name: BASELINES[name] for name in names},
+            make_factories(names, costs, initial_cash, ppo_timesteps, seed),
             traded,
             folds,
-            CostModel(commission_bps=commission_bps, slippage_bps=slippage_bps),
+            costs,
             initial_cash,
             BARS_PER_YEAR[timeframe.value],
             bench,
@@ -232,6 +310,7 @@ def backtest(
         "timeframe": timeframe.value, "symbols": wanted, "strategies": names, "benchmark": benchmark,
         "initial_cash": initial_cash, "slippage_bps": slippage_bps, "commission_bps": commission_bps,
         "train_years": train_years, "test_months": test_months, "candidate": candidate, "max_drawdown": max_drawdown,
+        "ppo_timesteps": ppo_timesteps, "seed": seed,
     }  # fmt: skip
     files = sorted((Path(data_dir) / "processed" / timeframe.value).glob("*.parquet"))
     run = new_run("backtest", config, data_dir, data_files=files)
