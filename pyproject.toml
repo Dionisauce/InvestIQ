@@ -1,0 +1,64 @@
+[project]
+name = "investiq"
+version = "0.1.0"
+description = "Algorithmic trading research and paper-trading bot on the Alpaca API"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pandas>=2.2,<3",
+    "numpy>=1.26",
+    "requests>=2.32",
+    "python-dotenv>=1.0",
+    "gymnasium>=0.29",
+    "stable-baselines3>=2.3",
+    "torch>=2.3",
+    "tensorboard>=2.16",
+    "matplotlib>=3.8",
+    "typer>=0.12",
+    "alpaca-py>=0.30",
+    "pydantic-settings>=2.3",
+]
+
+[project.optional-dependencies]
+# LSTM code (investiq.research.lstm). Kept out of the core install; must not cap core deps such as numpy.
+research = [
+    "tensorflow>=2.18",
+    "scikit-learn>=1.5",
+    "joblib>=1.4",
+    "tqdm>=4.66",
+]
+
+[project.scripts]
+investiq = "investiq.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["investiq"]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+exclude = ["Explore"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
