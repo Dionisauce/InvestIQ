@@ -59,9 +59,44 @@ def data_download_legacy() -> None:
     download_all()
 
 
+class Timeframe(str, Enum):
+    hourly = "1H"
+    daily = "1D"
+
+
 @features_app.command("build")
-def features_build() -> None:
-    """Compute indicators from data/raw into data/processed."""
+def features_build(
+    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: the DJIA list)."),
+    timeframe: Timeframe = typer.Option(Timeframe.hourly, "--timeframe", help="Bar size of the dataset."),
+) -> None:
+    """Build the point-in-time dataset from data/bars into data/processed/<timeframe> (no backfill)."""
+    from investiq.data.dataset import build_panel, gap_report, save_panel
+    from investiq.data.download import DJIA_SYMBOLS
+    from investiq.settings import Settings
+
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else DJIA_SYMBOLS
+    if not names:
+        raise typer.BadParameter("no symbols given", param_hint="--symbols")
+    data_dir = Settings().data_dir
+    try:
+        panel = build_panel(names, data_dir, timeframe.value)
+    except (FileNotFoundError, ValueError) as exc:
+        typer.echo(f"features build: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    folder = save_panel(panel, data_dir)
+    gaps = gap_report(panel)
+    typer.echo(
+        f"features build: {len(panel.symbols)} symbols, {len(panel.index)} {timeframe.value} bars "
+        f"({panel.index[0]} .. {panel.index[-1]}), {len(panel.fields)} fields -> {folder}"
+    )
+    typer.echo(f"gaps longer than 1 bar: {len(gaps)} in {gaps['symbol'].nunique()} symbols")
+    for symbol, count in gaps.groupby("symbol")["bars_missing"].agg(["count", "sum"]).iterrows():
+        typer.echo(f"  {symbol}: {int(count['count'])} gaps, {int(count['sum'])} bars missing")
+
+
+@features_app.command("build-legacy")
+def features_build_legacy() -> None:
+    """Old pipeline: compute indicators from data/raw CSV into data/processed (backfills; do not use for new work)."""
     from investiq.data.build import build_all
 
     build_all()
