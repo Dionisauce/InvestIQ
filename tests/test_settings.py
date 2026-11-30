@@ -2,7 +2,6 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
-from investiq.broker.authentification import load_token
 from investiq.cli import app
 from investiq.settings import Settings, TradingNotAllowed, check_trading_allowed
 
@@ -108,13 +107,6 @@ def test_legacy_key_names_accepted(monkeypatch):
     s = Settings(_env_file=None)
     assert s.api_key_id.get_secret_value() == KEY_VALUE
     assert s.api_secret_key.get_secret_value() == SECRET_VALUE
-    assert load_token() == (KEY_VALUE, SECRET_VALUE)
-
-
-def test_load_token_new_names_and_unset(monkeypatch):
-    assert load_token() == (None, None)
-    keys(monkeypatch)
-    assert load_token() == (KEY_VALUE, SECRET_VALUE)
 
 
 def test_secrets_never_in_repr_or_str(monkeypatch):

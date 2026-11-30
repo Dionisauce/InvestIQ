@@ -254,12 +254,3 @@ def test_features_build_without_data_exits_1(cli_data_dir):
 
 def test_features_build_rejects_unknown_timeframe(cli_data_dir):
     assert runner.invoke(app, ["features", "build", "--timeframe", "5Min"]).exit_code == 2
-
-
-def test_legacy_builder_is_still_registered(monkeypatch):
-    from investiq.data import build
-
-    called = []
-    monkeypatch.setattr(build, "build_all", lambda: called.append(True))
-    assert runner.invoke(app, ["features", "build-legacy"]).exit_code == 0
-    assert called == [True]

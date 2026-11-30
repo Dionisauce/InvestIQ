@@ -8,10 +8,7 @@ runner = CliRunner()
 SUBCOMMANDS = [
     ["data", "download"],
     ["features", "build"],
-    ["train", "lstm"],
-    ["train", "ppo-window"],
-    ["train", "ppo-indicators"],
-    ["train", "ppo-multi"],
+    ["train", "ppo"],
     ["backtest"],
     ["trade"],
 ]
