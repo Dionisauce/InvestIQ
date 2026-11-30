@@ -116,8 +116,8 @@ Other settings (all optional unless noted, see `.env.example`):
 | `RISK_MAX_ORDERS_PER_DAY` | Integer `> 0` |
 | `RISK_ALLOWED_SYMBOLS` | Comma-separated symbols the bot may trade |
 
-`investiq trade` refuses to start (exit code 3) when the keys are missing. In live mode it also needs
-`--i-understand-live` and every `RISK_*` value set.
+`investiq trade` refuses to start (exit code 3) when the keys are missing or any `RISK_*` value is unset, in paper
+mode too. Live mode also needs `--i-understand-live`.
 
 ## Usage
 
@@ -151,8 +151,8 @@ Available experiments (`--dataset aapl|djia`, default `aapl`):
 | `investiq train ppo-indicators` | PPO with technical indicators as input |
 | `investiq train ppo-multi` | PPO for multi-stock portfolio (all DJIA stocks) |
 
-`investiq backtest` and `investiq trade` are placeholders and exit with code 2 until they are implemented
-(`trade` exits with code 3 first if the configuration does not allow trading).
+These experiments use the legacy pipeline and are being replaced by `investiq train ppo` and `investiq backtest`
+(see "Paper trading" below).
 
 ### Development
 
