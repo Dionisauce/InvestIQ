@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -47,7 +49,7 @@ def drop_hours(frame: pd.DataFrame, day: str, hours: list[str]) -> pd.DataFrame:
     keep = pd.Series(True, index=frame.index)
     for hour in hours:
         start = pd.Timestamp(f"{day} {hour}", tz=ET)
-        keep &= ~((local >= start) & (local < start + pd.Timedelta(hours=1)))
+        keep &= ~((local >= start) & (local < start + timedelta(hours=1)))
     return frame[keep].reset_index(drop=True)
 
 

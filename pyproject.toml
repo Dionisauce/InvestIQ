@@ -63,6 +63,11 @@ select = ["E", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # exchange_calendars builds pd.Timedelta("1h") and pd.Timedelta(...) at import and in its calendar code; pandas 2.3
+    # with numpy 2.5 raises NumPy's generic-timedelta DeprecationWarning there. Not our code; drop with an upgrade.
+    "ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning:exchange_calendars",
+]
 
 [tool.ruff.lint.per-file-ignores]
 # Moved code keeps its original formatting (no logic or style edits in the restructure commit).

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import pytest
@@ -42,7 +42,7 @@ def test_members_on_matches_the_change_table_at_every_change_date():
     assert set(universe.members_on("2017-01-01")) == START
     expected = set(START)
     for day, out, new in CHANGES:
-        before = (pd.Timestamp(day) - pd.Timedelta(days=1)).date()
+        before = (pd.Timestamp(day) - timedelta(days=1)).date()
         assert set(universe.members_on(before)) == expected, f"day before {day}"
         expected = (expected - out) | new
         assert set(universe.members_on(day)) == expected, day

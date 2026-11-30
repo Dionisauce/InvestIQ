@@ -5,13 +5,16 @@ by the calendar. A bar's `t` is its START in UTC; an aggregated bar's `t` is its
 """
 
 import logging
+from datetime import timedelta
 from functools import cache
 
 import numpy as np
 import pandas as pd
 
-BAR = pd.Timedelta(minutes=30)
-HOUR = pd.Timedelta(hours=1)
+# Built from datetime.timedelta: pd.Timedelta(minutes=30) raises NumPy's generic-timedelta DeprecationWarning
+# (pandas 2.3.3 with numpy 2.5).
+BAR = pd.Timedelta(timedelta(minutes=30))
+HOUR = pd.Timedelta(timedelta(hours=1))
 
 log = logging.getLogger(__name__)
 
