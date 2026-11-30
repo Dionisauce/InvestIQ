@@ -96,13 +96,19 @@ def test_daily_value_is_previous_ny_session(n_sessions):
 
 
 def test_session_boundary_is_new_york_not_utc():
-    # 2024-03-05 02:00 UTC is 2024-03-04 21:00 ET: still session 2024-03-04.
-    t = pd.to_datetime(["2024-03-04 15:00", "2024-03-05 02:00", "2024-03-05 15:00"], utc=True)
-    df = pd.DataFrame({"t": t, "c": [100.0, 110.0, 120.0], "h": [101.0, 111.0, 121.0], "l": [99.0, 109.0, 119.0]})
+    # Each NY session (2024-04-01 onwards, EDT = UTC-4) has two bars: a decoy at 15:00 UTC (11:00 ET) that
+    # stays at 1000, and the last bar of the session at 02:00 UTC the next day (22:00 ET) that rises by 1.
+    # Grouped by NY date the daily close is the rising bar (RSI 100); grouped by UTC date it would be the
+    # flat decoy.
+    decoy_t = pd.date_range("2024-04-01 15:00", periods=30, freq="24h", tz="UTC")
+    late_t = pd.date_range("2024-04-02 02:00", periods=30, freq="24h", tz="UTC")
+    decoy = pd.DataFrame({"t": decoy_t, "c": 1000.0})
+    late = pd.DataFrame({"t": late_t, "c": 100.0 + np.arange(30)})
+    df = pd.concat([decoy, late]).sort_values("t").reset_index(drop=True)
+    df["h"], df["l"] = df["c"] + 0.5, df["c"] - 0.5
     out = add_indicators(df)
-    # Rows 0 and 1 share an NY session (first -> NaN); row 2 is the next session.
-    assert out.loc[[0, 1], DAYS].isna().all().all()
-    assert out.loc[2, "MACD_line_days"] == pytest.approx(0.0)  # one completed daily bar
+    # Rows from the 17th session on carry the RSI of 14+ completed sessions, all gains.
+    assert (out.loc[out["t"] >= pd.Timestamp("2024-04-19", tz="UTC"), "RSI_days"] == 100.0).all()
 
 
 def test_input_frame_not_mutated():

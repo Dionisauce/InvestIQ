@@ -12,6 +12,7 @@ Input frame: column ``t`` (UTC timestamps, sorted ascending) and the price colum
 (``close, high, low`` are accepted as well). The input frame is never modified.
 """
 
+import numpy as np
 import pandas as pd
 
 SESSION_TZ = "America/New_York"
@@ -19,33 +20,80 @@ SESSION_TZ = "America/New_York"
 _PRICE_ALIASES = {"c": "close", "h": "high", "l": "low"}
 
 
+def _rsi_from_averages(avg_gain: float, avg_loss: float) -> float:
+    if avg_loss == 0:
+        return 50.0 if avg_gain == 0 else 100.0
+    return 100 - 100 / (1 + avg_gain / avg_loss)
+
+
 def _rsi(close: pd.Series, period: int = 14) -> pd.Series:
-    delta = close.diff()
-    gains = delta.where(delta > 0, 0)
-    losses = -delta.where(delta < 0, 0)
-    avg_gain = gains.rolling(window=period, min_periods=period).mean()
-    avg_loss = losses.rolling(window=period, min_periods=period).mean()
-    return 100 - (100 / (1 + avg_gain / avg_loss))
+    """Wilder RSI: first average is the simple mean of the first `period` changes, then alpha = 1/period.
+
+    NaN until row `period`. A flat window (no gains, no losses) gives 50.
+    """
+    x = close.to_numpy(dtype=float)
+    out = np.full(len(x), np.nan)
+    if len(x) > period:
+        change = np.diff(x)
+        gain, loss = np.maximum(change, 0.0), np.maximum(-change, 0.0)
+        avg_gain, avg_loss = gain[:period].mean(), loss[:period].mean()
+        out[period] = _rsi_from_averages(avg_gain, avg_loss)
+        for i in range(period, len(change)):
+            avg_gain = (avg_gain * (period - 1) + gain[i]) / period
+            avg_loss = (avg_loss * (period - 1) + loss[i]) / period
+            out[i + 1] = _rsi_from_averages(avg_gain, avg_loss)
+    return pd.Series(out, index=close.index)
 
 
 def _macd(close: pd.Series, short: int = 12, long: int = 26, signal: int = 9) -> pd.DataFrame:
-    line = close.ewm(span=short, adjust=True).mean() - close.ewm(span=long, adjust=True).mean()
-    sig = line.ewm(span=signal, adjust=True).mean()
+    """MACD(12, 26, 9) with recursive EMAs (``adjust=False``, seeded with the first value).
+
+    NaN until the slow EMA has `long` observations (line) and the signal has `signal` more (signal, histogram).
+    """
+    fast = close.ewm(span=short, adjust=False, min_periods=short).mean()
+    slow = close.ewm(span=long, adjust=False, min_periods=long).mean()
+    line = fast - slow
+    sig = line.ewm(span=signal, adjust=False, min_periods=signal).mean()
     return pd.DataFrame({"MACD_line": line, "signal_line": sig, "MACD_histogram": line - sig})
 
 
+def _wilder_sum(x: np.ndarray, first: int, period: int) -> np.ndarray:
+    """Wilder running sum: sum of x[first:first+period], then prev - prev / period + x[i]."""
+    out = np.full(len(x), np.nan)
+    if len(x) >= first + period:
+        out[first + period - 1] = x[first : first + period].sum()
+        for i in range(first + period, len(x)):
+            out[i] = out[i - 1] - out[i - 1] / period + x[i]
+    return out
+
+
 def _adx(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.DataFrame:
-    prev_close = close.shift(1)
-    tr = pd.concat([high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1).max(axis=1)
-    up_move = high.diff()
-    down_move = -low.diff()
-    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0)
-    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0)
-    tr_s = tr.ewm(span=period, adjust=False).mean()
-    plus_di = 100 * plus_dm.ewm(span=period, adjust=False).mean() / tr_s
-    minus_di = 100 * minus_dm.ewm(span=period, adjust=False).mean() / tr_s
-    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di)
-    return pd.DataFrame({"ADX": dx.ewm(span=period, adjust=False).mean(), "plus_di": plus_di, "minus_di": minus_di})
+    """Wilder ADX(14) with +DI/-DI. +DI/-DI start at row `period`, ADX at row `2 * period - 1`.
+
+    A window with zero true range gives DI = 0 and DX = 0.
+    """
+    h, lo, c = (s.to_numpy(dtype=float) for s in (high, low, close))
+    n = len(c)
+    tr = np.full(n, np.nan)
+    plus_dm = np.full(n, np.nan)
+    minus_dm = np.full(n, np.nan)
+    if n > 1:
+        tr[1:] = np.maximum.reduce([h[1:] - lo[1:], np.abs(h[1:] - c[:-1]), np.abs(lo[1:] - c[:-1])])
+        up, down = h[1:] - h[:-1], lo[:-1] - lo[1:]
+        plus_dm[1:] = np.where((up > down) & (up > 0), up, 0.0)
+        minus_dm[1:] = np.where((down > up) & (down > 0), down, 0.0)
+    tr_s, plus_s, minus_s = (_wilder_sum(a, 1, period) for a in (tr, plus_dm, minus_dm))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        plus_di = np.where(tr_s > 0, 100 * plus_s / tr_s, np.where(np.isnan(tr_s), np.nan, 0.0))
+        minus_di = np.where(tr_s > 0, 100 * minus_s / tr_s, np.where(np.isnan(tr_s), np.nan, 0.0))
+        di_sum = plus_di + minus_di
+        dx = np.where(di_sum > 0, 100 * np.abs(plus_di - minus_di) / di_sum, np.where(np.isnan(di_sum), np.nan, 0.0))
+    adx = np.full(n, np.nan)
+    if n >= 2 * period:
+        adx[2 * period - 1] = dx[period : 2 * period].mean()
+        for i in range(2 * period, n):
+            adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period
+    return pd.DataFrame({"ADX": adx, "plus_di": plus_di, "minus_di": minus_di}, index=close.index)
 
 
 def _all_indicators(high: pd.Series, low: pd.Series, close: pd.Series) -> pd.DataFrame:
