@@ -161,8 +161,10 @@ cython_debug/
 .idea/
 
 # custom
-data/
+/data/
 /logs/
 /models/PPO/
 /models/LSTM/
+*.pth
 keys.txt
+.kiro/
