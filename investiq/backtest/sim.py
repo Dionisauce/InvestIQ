@@ -6,7 +6,7 @@ Pure function: no I/O, no globals, no printing.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -73,6 +73,116 @@ def _validate(open_, close, target_weights, initial_cash, costs, allow_short, mi
         raise ValueError("target weights sum to more than 1 (no leverage)")
 
 
+@dataclass(frozen=True)
+class ExecState:
+    """Portfolio state carried between bars. Arrays are never mutated in place by `execute_bar`."""
+
+    cash: float
+    shares: np.ndarray
+    pending: np.ndarray  # latest target weight not yet executed (NaN = none)
+    last_px: np.ndarray  # last known price per symbol
+    initial_cash: float  # only scales the cash tolerance
+
+
+def _marked_value(shares: np.ndarray, px: np.ndarray) -> float:
+    return float(np.sum(np.where(shares != 0, shares * np.nan_to_num(px), 0.0)))
+
+
+def portfolio_value(state: ExecState) -> float:
+    """Cash plus positions marked at the last known prices."""
+    return state.cash + _marked_value(state.shares, state.last_px)
+
+
+def mark_to_close(state: ExecState, close_row: np.ndarray) -> ExecState:
+    """Update last known prices with a bar's close (NaN closes keep the previous price)."""
+    return replace(state, last_px=np.where(np.isnan(close_row), state.last_px, close_row))
+
+
+def execute_bar(
+    state: ExecState,
+    open_row: np.ndarray,
+    target_row: np.ndarray,
+    costs: CostModel,
+    allow_short: bool,
+    min_trade_notional: float,
+    time,
+    symbols: list,
+) -> tuple[ExecState, list[dict]]:
+    """Execute the targets decided at the previous close at this bar's open. Pure: returns a new state."""
+    cash = state.cash
+    shares = state.shares.copy()
+    op = open_row
+    pending = np.where(np.isnan(target_row), state.pending, target_row)
+    tradable = ~np.isnan(op) & ~np.isnan(pending)
+    mark_open = np.where(np.isnan(op), state.last_px, op)
+    equity_open = cash + _marked_value(shares, mark_open)
+    slip = costs.slippage_bps / 1e4
+    trades: list[dict] = []
+
+    sells, buys = [], []  # (symbol idx, shares, fill price)
+    for i in np.flatnonzero(tradable):
+        delta = pending[i] * equity_open / op[i] - shares[i]
+        if not allow_short:
+            delta = max(delta, -shares[i])
+        if abs(delta) * op[i] < min_trade_notional or delta == 0:
+            pending[i] = np.nan
+            continue
+        if delta < 0:
+            sells.append((i, -delta, op[i] * (1 - slip)))
+        else:
+            buys.append((i, delta, op[i] * (1 + slip)))
+
+    def record(i: int, side: str, qty: float, fill: float, commission: float) -> None:
+        trades.append(
+            {
+                "time": time,
+                "symbol": symbols[i],
+                "side": side,
+                "shares": qty,
+                "fill_price": fill,
+                "notional": qty * fill,
+                "cost": qty * abs(fill - op[i]) + commission,
+            }
+        )
+
+    for i, qty, fill in sells:
+        commission = _commission(qty * fill, costs)
+        if commission > qty * fill:  # proceeds cannot pay the commission: skip (cash must stay >= 0)
+            continue
+        cash += qty * fill - commission
+        shares[i] -= qty
+        record(i, "sell", qty, fill, commission)
+        pending[i] = np.nan
+
+    def total_cost(k: float) -> float:
+        return sum(k * q * f + _commission(k * q * f, costs) for _, q, f in buys)
+
+    scale = 1.0
+    if buys and total_cost(1.0) > cash:
+        scale = max(0.0, cash) / total_cost(1.0)  # exact when commission is proportional
+        if total_cost(scale) > cash:  # min_commission is not proportional: bisect
+            lo, hi = 0.0, scale
+            for _ in range(100):
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if total_cost(mid) <= cash else (lo, mid)
+            scale = lo
+    for i, qty, fill in buys:
+        qty *= scale
+        if qty * fill < min_trade_notional or qty == 0:
+            continue
+        commission = _commission(qty * fill, costs)
+        cash -= qty * fill + commission
+        shares[i] += qty
+        record(i, "buy", qty, fill, commission)
+        pending[i] = np.nan
+
+    if scale < 1.0:
+        cash = max(cash, 0.0) if cash > -_CASH_TOL * state.initial_cash else cash
+    assert cash >= 0.0, f"cash went negative ({cash}) at {time}"
+    new_state = ExecState(cash, shares, pending, np.where(np.isnan(op), state.last_px, op), state.initial_cash)
+    return new_state, trades
+
+
 def simulate(
     open_: pd.DataFrame,
     close: pd.DataFrame,
@@ -91,94 +201,30 @@ def simulate(
     weights = target_weights.to_numpy(dtype=float)
     n_bars, n_sym = opens.shape
 
-    cash = float(initial_cash)
-    shares = np.zeros(n_sym)
-    last_px = closes[0].copy()  # last known price per symbol, used to mark positions with NaN prices
-    pending = np.full(n_sym, np.nan)  # latest target not yet executed (carries over NaN opens)
+    state = ExecState(
+        cash=float(initial_cash),
+        shares=np.zeros(n_sym),
+        pending=np.full(n_sym, np.nan),  # latest target not yet executed (carries over NaN opens)
+        last_px=closes[0].copy(),  # last known price per symbol, used to mark positions with NaN prices
+        initial_cash=float(initial_cash),
+    )
 
     cash_out = np.empty(n_bars)
     equity_out = np.empty(n_bars)
     pos_out = np.zeros((n_bars, n_sym))
     trades: list[dict] = []
 
-    def marked_value(px: np.ndarray) -> float:
-        return float(np.sum(np.where(shares != 0, shares * np.nan_to_num(px), 0.0)))
-
     for t in range(n_bars):
         if t >= 1:
-            pending = np.where(np.isnan(weights[t - 1]), pending, weights[t - 1])
-            op = opens[t]
-            tradable = ~np.isnan(op) & ~np.isnan(pending)
-            mark_open = np.where(np.isnan(op), last_px, op)
-            equity_open = cash + marked_value(mark_open)
-            slip = costs.slippage_bps / 1e4
+            state, bar_trades = execute_bar(
+                state, opens[t], weights[t - 1], costs, allow_short, min_trade_notional, index[t], symbols
+            )
+            trades.extend(bar_trades)
 
-            sells, buys = [], []  # (symbol idx, shares, fill price)
-            for i in np.flatnonzero(tradable):
-                delta = pending[i] * equity_open / op[i] - shares[i]
-                if not allow_short:
-                    delta = max(delta, -shares[i])
-                if abs(delta) * op[i] < min_trade_notional or delta == 0:
-                    pending[i] = np.nan
-                    continue
-                if delta < 0:
-                    sells.append((i, -delta, op[i] * (1 - slip)))
-                else:
-                    buys.append((i, delta, op[i] * (1 + slip)))
-
-            def record(i: int, side: str, qty: float, fill: float, commission: float) -> None:
-                trades.append(
-                    {
-                        "time": index[t],
-                        "symbol": symbols[i],
-                        "side": side,
-                        "shares": qty,
-                        "fill_price": fill,
-                        "notional": qty * fill,
-                        "cost": qty * abs(fill - op[i]) + commission,
-                    }
-                )
-
-            for i, qty, fill in sells:
-                commission = _commission(qty * fill, costs)
-                if commission > qty * fill:  # proceeds cannot pay the commission: skip (cash must stay >= 0)
-                    continue
-                cash += qty * fill - commission
-                shares[i] -= qty
-                record(i, "sell", qty, fill, commission)
-                pending[i] = np.nan
-
-            def total_cost(k: float) -> float:
-                return sum(k * q * f + _commission(k * q * f, costs) for _, q, f in buys)
-
-            scale = 1.0
-            if buys and total_cost(1.0) > cash:
-                scale = max(0.0, cash) / total_cost(1.0)  # exact when commission is proportional
-                if total_cost(scale) > cash:  # min_commission is not proportional: bisect
-                    lo, hi = 0.0, scale
-                    for _ in range(100):
-                        mid = (lo + hi) / 2
-                        lo, hi = (mid, hi) if total_cost(mid) <= cash else (lo, mid)
-                    scale = lo
-            for i, qty, fill in buys:
-                qty *= scale
-                if qty * fill < min_trade_notional or qty == 0:
-                    continue
-                commission = _commission(qty * fill, costs)
-                cash -= qty * fill + commission
-                shares[i] += qty
-                record(i, "buy", qty, fill, commission)
-                pending[i] = np.nan
-
-            if scale < 1.0:
-                cash = max(cash, 0.0) if cash > -_CASH_TOL * initial_cash else cash
-            assert cash >= 0.0, f"cash went negative ({cash}) at {index[t]}"
-            last_px = np.where(np.isnan(op), last_px, op)
-
-        last_px = np.where(np.isnan(closes[t]), last_px, closes[t])
-        cash_out[t] = cash
-        pos_out[t] = shares
-        equity_out[t] = cash + marked_value(last_px)
+        state = mark_to_close(state, closes[t])
+        cash_out[t] = state.cash
+        pos_out[t] = state.shares
+        equity_out[t] = portfolio_value(state)
 
     return SimResult(
         equity=pd.Series(equity_out, index=index, name="equity"),
