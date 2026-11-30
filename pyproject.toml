@@ -25,7 +25,6 @@ research = [
     "tensorflow>=2.18",
     "scikit-learn>=1.5",
     "joblib>=1.4",
-    "tqdm>=4.66",
 ]
 
 [project.scripts]
@@ -62,3 +61,14 @@ select = ["E", "F", "I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+# Moved code keeps its original formatting (no logic or style edits in the restructure commit).
+"investiq/broker/*.py" = ["E501"]
+"investiq/envs/stock_market_env.py" = ["E501"]
+"investiq/train/*.py" = ["E501"]
+"investiq/research/*.py" = ["E501"]
+"investiq/data/build.py" = ["E501"]
+"investiq/features/*.py" = ["E501"]
+# Manual script: the commented-out calls need these imports.
+"scripts/smoke_paper_api.py" = ["F401"]

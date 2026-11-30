@@ -1,17 +1,18 @@
-import numpy as np
-
-import matplotlib.dates as mdates
 import datetime
 
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
+import numpy as np
+import torch.nn as nn
 from stable_baselines3 import PPO
+
 # from sb3_contrib import RecurrentPPO
 from stable_baselines3.common.callbacks import BaseCallback
+
 # from stable_baselines3.common.vec_env import DummyVecEnv
 # from stable_baselines3.common.vec_env.vec_frame_stack import VecFrameStack
 # from stable_baselines3.common.torch_layers import BaseFeaturesExtractor
 from stable_baselines3.common.policies import ActorCriticPolicy
-import torch.nn as nn
 
 
 def train_model(env, model_name, total_timesteps, policy="MLP"):

@@ -1,8 +1,9 @@
-import requests
 import json
 from datetime import datetime, timezone
 
-from src.API.authentification import load_token
+import requests
+
+from investiq.broker.authentification import load_token
 
 
 def get_account():

@@ -1,8 +1,10 @@
-import pandas as pd
-import os
 import glob
+import os
 
-from src.features.build_features import add_indicators
+import pandas as pd
+
+from investiq.features.build_features import add_indicators
+
 
 def cancel_stock_split(df, name):
     list_split_by_name = {
@@ -63,5 +65,6 @@ def build_feature_AAPL():
     df_AAPL = add_indicators(df_AAPL)
     df_AAPL.to_csv("data/processed/historical_data_bars_1H_AAPL_with_indicators.csv", index=False)
 
-build_feature_DJIA()
-build_feature_AAPL()
+def build_all():
+    build_feature_DJIA()
+    build_feature_AAPL()

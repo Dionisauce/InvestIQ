@@ -1,18 +1,20 @@
+import datetime
+
+import joblib
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
-import datetime
-from tqdm import tqdm
+
 # from sklearn.preprocessing import MinMaxScaler
 import tensorflow as tf
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import LSTM, Dense, Dropout
-from tensorflow.keras.callbacks import TensorBoard
 from keras import backend as K
 from keras.losses import binary_crossentropy
 from sklearn.preprocessing import StandardScaler
-import joblib
+from tensorflow.keras.callbacks import TensorBoard
+from tensorflow.keras.layers import LSTM, Dense
+from tensorflow.keras.models import Sequential
+
 
 def train_LSTM_model(df_train, df_val, features_column, model_name, epochs=100):
     data_train = df_train[features_column]

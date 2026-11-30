@@ -1,16 +1,20 @@
 import pandas as pd
-import joblib
-
 from stable_baselines3 import PPO
-from stable_baselines3.common.vec_env import VecNormalize, DummyVecEnv
-# from sb3_contrib import RecurrentPPO
-import tensorflow as tf
+from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-from src.environnement.stock_market_env import StockTradingWindowEnv, StockTradingIndicatorsEnv, MultiStockTradingEnv, MultiStockRepartitionTradingEnv
-from src.models.train_model_PPO import train_model
-from src.models.train_model_PPO import evaluate_model_window, evaluate_model_indicators, evaluate_model_multi_actions
-from src.models.train_LSTM_model import train_LSTM_model, display_prediction, custom_loss
-from src.models.train_LSTM_model import evaluate_model as evaluate_model_LSTM
+# from sb3_contrib import RecurrentPPO
+from investiq.envs.stock_market_env import (
+    MultiStockRepartitionTradingEnv,
+    MultiStockTradingEnv,
+    StockTradingIndicatorsEnv,
+    StockTradingWindowEnv,
+)
+from investiq.train.ppo import (
+    evaluate_model_indicators,
+    evaluate_model_multi_actions,
+    evaluate_model_window,
+    train_model,
+)
 
 
 def get_data_AAPL():
@@ -53,6 +57,13 @@ def get_data_DJIA():
     return data_train, data_val, data_test, date_train, date_val, date_test
 
 def train_LSTM(data_train, data_val, data_test, date_test):
+    # Imported here so this module imports without tensorflow (needs the `research` extra).
+    import joblib
+    import tensorflow as tf
+
+    from investiq.research.lstm import display_prediction, train_LSTM_model
+    from investiq.research.lstm import evaluate_model as evaluate_model_LSTM
+
     train_LSTM_model(data_train, data_val, ['c', 'n', 'v'], 'AAPL_1H_cnv', epochs=100)
 
     model = tf.keras.models.load_model('models/LSTM/AAPL_1H_cnv.keras')
@@ -120,14 +131,15 @@ def train_PPO_MultiActions(data_train, data_test, date_test):
     # evaluate_model_multi_actions(env_train, model, date_train)
     evaluate_model_multi_actions(env_test, model, date_test)
 
+# shortcut: uses data_train/data_test/date_test, which only existed as globals of the old script and are undefined now; rewritten in task 2.5 (C7).
 def train_PPO_MultiActions_repartition():
     def make_env(data):
         def _init():
             return MultiStockRepartitionTradingEnv(data)
         return _init
 
-    env_train = DummyVecEnv([make_env(data_train)])
-    env_test = DummyVecEnv([make_env(data_test)])
+    env_train = DummyVecEnv([make_env(data_train)])  # noqa: F821
+    env_test = DummyVecEnv([make_env(data_test)])  # noqa: F821
     env_train = VecNormalize(env_train, norm_obs=True, norm_reward=True)
     env_test = VecNormalize(env_test, norm_obs=True, norm_reward=True)
 
@@ -137,12 +149,21 @@ def train_PPO_MultiActions_repartition():
     model = PPO.load(f"models/PPO/{model_name}")
 
     # evaluate_model_multi_actions(env_train, model, date_train)
-    evaluate_model_multi_actions(env_test, model, date_test)
+    evaluate_model_multi_actions(env_test, model, date_test)  # noqa: F821
 
-data_train, data_val, data_test, date_train, date_val, date_test = get_data_AAPL()
-# data_train, data_val, data_test, date_train, date_val, date_test = get_data_DJIA()
+DATASETS = {"aapl": get_data_AAPL, "djia": get_data_DJIA}
 
-# train_LSTM(data_train, data_val, data_test, date_test)
-# train_PPO_window(data_train, data_test, date_test)
-train_PPO_indicators(data_train, data_test, date_test)
-# train_PPO_MultiActions(data_train, data_test, date_test)
+
+def run_experiment(name, dataset="aapl"):
+    data_train, data_val, data_test, date_train, date_val, date_test = DATASETS[dataset]()
+
+    if name == "lstm":
+        train_LSTM(data_train, data_val, data_test, date_test)
+    elif name == "ppo-window":
+        train_PPO_window(data_train, data_test, date_test)
+    elif name == "ppo-indicators":
+        train_PPO_indicators(data_train, data_test, date_test)
+    elif name == "ppo-multi":
+        train_PPO_MultiActions(data_train, data_test, date_test)
+    else:
+        raise ValueError(f"unknown experiment {name!r}")

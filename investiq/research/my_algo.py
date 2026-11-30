@@ -1,10 +1,12 @@
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
 import datetime
 import glob
 import os
+
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
 
 def calcul_momentum(data, beta=0.995):
     m = data.iloc[0]

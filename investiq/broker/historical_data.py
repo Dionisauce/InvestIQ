@@ -1,9 +1,10 @@
 import json
-import requests
-import pandas as pd
 import time
 
-from src.API.authentification import load_token
+import pandas as pd
+import requests
+
+from investiq.broker.authentification import load_token
 
 
 def get_historical_data(symbol, start_date, end_date, timeframe):

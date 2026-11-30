@@ -1,1 +1,0 @@
-# InvestIQ source package

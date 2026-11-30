@@ -1,10 +1,11 @@
 # import gym
 # from gym import spaces
 import gymnasium as gym
-from gymnasium import spaces
 
 # import pandas as pd
 import numpy as np
+from gymnasium import spaces
+
 # from stable_baselines.common.env_checker import check_env
 
 
