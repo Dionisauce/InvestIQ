@@ -490,6 +490,7 @@ def test_run_stops_when_the_stop_file_appears(world):
 
     def sleep(seconds):
         sleeps.append(seconds)
+        assert len(sleeps) <= 10, "the loop does not stop"
         world.now += timedelta(seconds=seconds)
         if len(sleeps) == 3:
             world.stop_file.write_text("stop")
