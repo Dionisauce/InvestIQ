@@ -1,143 +1,92 @@
+"""RSI, MACD and ADX indicators on hourly bars, plus the same indicators on daily bars.
+
+Timing convention (read this before using the columns as model inputs):
+
+* ``*_hours`` columns: computed on the bar series itself. The value at row ``t`` uses data up to and
+  including row ``t``. It is known at the close of bar ``t``; orders fill at the open of bar ``t+1``.
+* ``*_days`` columns: daily bars are built per America/New_York session date (not UTC date) from the
+  intraday rows. Each intraday row carries the value of the PREVIOUS completed session, so the value
+  never includes information from the session the row belongs to. The first session has NaN.
+
+Input frame: column ``t`` (UTC timestamps, sorted ascending) and the price columns ``c, h, l``
+(``close, high, low`` are accepted as well). The input frame is never modified.
+"""
+
 import pandas as pd
 
+SESSION_TZ = "America/New_York"
 
-def calculate_rsi(df, interval="days", period=14):
-    df['t'] = pd.to_datetime(df['t'])
+_PRICE_ALIASES = {"c": "close", "h": "high", "l": "low"}
 
-    if interval == 'days':
-        df_interval = df.groupby(df['t'].dt.date).tail(1).copy()
-        df_interval['days'] = df_interval['t'].dt.date
-        df['days'] = df['t'].dt.date
-    elif interval == 'hours':
-        df_interval = df.groupby(df['t'].dt.to_period('h')).tail(1).copy()
-        df_interval['hours'] = df_interval['t'].dt.to_period('h')
-        df['hours'] = df['t'].dt.to_period('h')
-    else:
-        raise ValueError("Interval must be either 'days' or 'hours'")
 
-    # Calculate daily price changes
-    delta = df_interval['c'].diff()
-
-    # Separate gains and losses
+def _rsi(close: pd.Series, period: int = 14) -> pd.Series:
+    delta = close.diff()
     gains = delta.where(delta > 0, 0)
     losses = -delta.where(delta < 0, 0)
-
-    # Calculate the average gain and average loss
     avg_gain = gains.rolling(window=period, min_periods=period).mean()
     avg_loss = losses.rolling(window=period, min_periods=period).mean()
-
-    # Calculate the RS (Relative Strength)
-    rs = avg_gain / avg_loss
-
-    # Calculate the RSI (Relative Strength Index)
-    rsi = 100 - (100 / (1 + rs))
-
-    df_interval[f'RSI_{interval}'] = rsi
-    df = df.merge(df_interval[[f'RSI_{interval}', interval]], on=interval, how='left')
-    df = df.drop(interval, axis=1)
-
-    return df
+    return 100 - (100 / (1 + avg_gain / avg_loss))
 
 
-def calculate_macd(df, interval="days", short_period=12, long_period=26, signal_period=9):
-    def calculate_ema(prices, period):
-        return prices.ewm(span=period, adjust=True).mean()
-
-    df['t'] = pd.to_datetime(df['t'])
-
-    if interval == 'days':
-        df_interval = df.groupby(df['t'].dt.date).tail(1).copy()
-        df_interval['days'] = df_interval['t'].dt.date
-        df['days'] = df['t'].dt.date
-    elif interval == 'hours':
-        df_interval = df.groupby(df['t'].dt.to_period('h')).tail(1).copy()
-        df_interval['hours'] = df_interval['t'].dt.to_period('h')
-        df['hours'] = df['t'].dt.to_period('h')
-    else:
-        raise ValueError("Interval must be either 'days' or 'hours'")
-
-    # Calculer les EMA à court terme et à long terme
-    ema_short = calculate_ema(df_interval['c'], short_period)
-    ema_long = calculate_ema(df_interval['c'], long_period)
-
-    # Calculer la ligne MACD
-    macd_line = ema_short - ema_long
-
-    # Calculer la ligne de signal
-    signal_line = calculate_ema(macd_line, signal_period)
-
-    # Calculer l'histogramme
-    macd_histogram = macd_line - signal_line
-
-    df_interval[f'MACD_line_{interval}'] = macd_line
-    df_interval[f'signal_line_{interval}'] = signal_line
-    df_interval[f'MACD_histogram_{interval}'] = macd_histogram
-
-    df = df.merge(df_interval[[f'MACD_line_{interval}', f'signal_line_{interval}', f'MACD_histogram_{interval}', interval]], on=interval, how='left')
-    df = df.drop(interval, axis=1)
-
-    return df
+def _macd(close: pd.Series, short: int = 12, long: int = 26, signal: int = 9) -> pd.DataFrame:
+    line = close.ewm(span=short, adjust=True).mean() - close.ewm(span=long, adjust=True).mean()
+    sig = line.ewm(span=signal, adjust=True).mean()
+    return pd.DataFrame({"MACD_line": line, "signal_line": sig, "MACD_histogram": line - sig})
 
 
+def _adx(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.DataFrame:
+    prev_close = close.shift(1)
+    tr = pd.concat([high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1).max(axis=1)
+    up_move = high.diff()
+    down_move = -low.diff()
+    plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0)
+    minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0)
+    tr_s = tr.ewm(span=period, adjust=False).mean()
+    plus_di = 100 * plus_dm.ewm(span=period, adjust=False).mean() / tr_s
+    minus_di = 100 * minus_dm.ewm(span=period, adjust=False).mean() / tr_s
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di)
+    return pd.DataFrame({"ADX": dx.ewm(span=period, adjust=False).mean(), "plus_di": plus_di, "minus_di": minus_di})
 
 
-def calculate_adx(df, interval="days", period=14):
-    def calculate_true_range(high, low, close):
-        tr1 = high - low
-        tr2 = abs(high - close.shift(1))
-        tr3 = abs(low - close.shift(1))
-        true_range = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
-        return true_range
+def _all_indicators(high: pd.Series, low: pd.Series, close: pd.Series) -> pd.DataFrame:
+    return pd.concat([_rsi(close).rename("RSI"), _macd(close), _adx(high, low, close)], axis=1)
 
-    def calculate_dm(high, low):
-        up_move = high.diff()
-        down_move = low.diff() * -1
 
-        plus_dm = up_move.where((up_move > down_move) & (up_move > 0), 0)
-        minus_dm = down_move.where((down_move > up_move) & (down_move > 0), 0)
+def _price_columns(df: pd.DataFrame) -> tuple[str, str, str]:
+    cols = []
+    for short, long in _PRICE_ALIASES.items():
+        if short in df.columns:
+            cols.append(short)
+        elif long in df.columns:
+            cols.append(long)
+        else:
+            raise ValueError(f"missing price column '{short}' (or '{long}')")
+    return cols[0], cols[1], cols[2]
 
-        return plus_dm, minus_dm
 
-    def calculate_ema(series, period):
-        return series.ewm(span=period, adjust=False).mean()
+def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of ``df`` with the ``*_hours`` and ``*_days`` indicator columns added."""
+    if "t" not in df.columns:
+        raise ValueError("missing column 't'")
+    c_col, h_col, l_col = _price_columns(df)
 
-    df['t'] = pd.to_datetime(df['t'])
+    out = df.copy()
+    out["t"] = pd.to_datetime(out["t"])
+    t_utc = out["t"].dt.tz_localize("UTC") if out["t"].dt.tz is None else out["t"].dt.tz_convert("UTC")
+    if not t_utc.is_monotonic_increasing:
+        raise ValueError("column 't' must be sorted ascending")
+    close, high, low = out[c_col], out[h_col], out[l_col]
 
-    if interval == 'days':
-        df_interval = df.groupby(df['t'].dt.date).tail(1).copy()
-        df_interval['days'] = df_interval['t'].dt.date
-        df['days'] = df['t'].dt.date
-    elif interval == 'hours':
-        df_interval = df.groupby(df['t'].dt.to_period('h')).tail(1).copy()
-        df_interval['hours'] = df_interval['t'].dt.to_period('h')
-        df['hours'] = df['t'].dt.to_period('h')
-    else:
-        raise ValueError("Interval must be either 'days' or 'hours'")
+    hourly = _all_indicators(high, low, close)
+    for name in hourly.columns:
+        out[f"{name}_hours"] = hourly[name]
 
-    # Calculer TR, +DM, -DM
-    tr = calculate_true_range(df_interval['h'], df_interval['l'], df_interval['c'])
-    plus_dm, minus_dm = calculate_dm(df_interval['h'], df_interval['l'])
+    session = t_utc.dt.tz_convert(SESSION_TZ).dt.date
+    daily_bars = pd.DataFrame({"c": close, "h": high, "l": low}).groupby(session).agg(
+        c=("c", "last"), h=("h", "max"), l=("l", "min")
+    )
+    daily = _all_indicators(daily_bars["h"], daily_bars["l"], daily_bars["c"]).shift(1)
+    for name in daily.columns:
+        out[f"{name}_days"] = session.map(daily[name])
 
-    # Calculer les EMA de TR, +DM, -DM
-    tr_ema = calculate_ema(tr, period)
-    plus_dm_ema = calculate_ema(plus_dm, period)
-    minus_dm_ema = calculate_ema(minus_dm, period)
-
-    # Calculer les +DI et -DI
-    plus_di = 100 * (plus_dm_ema / tr_ema)
-    minus_di = 100 * (minus_dm_ema / tr_ema)
-
-    # Calculer le DX
-    dx = 100 * (abs(plus_di - minus_di) / (plus_di + minus_di))
-
-    # Calculer l'ADX
-    adx = calculate_ema(dx, period)
-
-    df_interval[f'ADX_{interval}'] = adx
-    df_interval[f'plus_di_{interval}'] = plus_di
-    df_interval[f'minus_di_{interval}'] = minus_di
-
-    df = df.merge(df_interval[[f'ADX_{interval}', f'plus_di_{interval}', f'minus_di_{interval}', interval]], on=interval, how='left')
-    df = df.drop(interval, axis=1)
-
-    return df
+    return out
