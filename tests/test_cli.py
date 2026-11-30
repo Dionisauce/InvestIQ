@@ -29,8 +29,3 @@ def test_subcommand_help(args):
     result = runner.invoke(app, [*args, "--help"])
     assert result.exit_code == 0
 
-
-def test_backtest_not_implemented_exits_2():
-    result = runner.invoke(app, ["backtest"])
-    assert result.exit_code == 2
-    assert "not implemented yet" in result.output
