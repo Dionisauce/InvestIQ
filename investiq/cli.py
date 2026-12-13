@@ -24,7 +24,9 @@ app.add_typer(spec_app, name="spec")
 
 @data_app.command("download")
 def data_download(
-    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: all Dow members since 2017 + DIA)."),
+    symbols: str = typer.Option(
+        None, "--symbols", help="Comma-separated tickers (default: all Dow members since 2017 + DIA)."
+    ),
     start: str = typer.Option("2017-01-01", "--start", help="First day to download (YYYY-MM-DD)."),
 ) -> None:
     """Re-download adjusted 30-minute SIP bars into data/bars/30Min, one Parquet file per symbol (needs API keys)."""
@@ -58,7 +60,9 @@ class Timeframe(str, Enum):
 
 @features_app.command("build")
 def features_build(
-    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: all Dow members since 2017 + DIA)."),
+    symbols: str = typer.Option(
+        None, "--symbols", help="Comma-separated tickers (default: all Dow members since 2017 + DIA)."
+    ),
     timeframe: Timeframe = typer.Option(Timeframe.hourly, "--timeframe", help="Bar size of the dataset."),
 ) -> None:
     """Build the point-in-time dataset from data/bars into data/processed/<timeframe> (no backfill)."""
