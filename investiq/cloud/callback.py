@@ -37,7 +37,7 @@ def post_event(
     type: str,
     payload: dict,
     event_id: str,
-    poster: Poster = _urllib_post,
+    poster: Poster | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     """Send one event. 5xx and network errors are retried (3 tries, backoff); a 4xx or the last failure raises."""
@@ -46,7 +46,7 @@ def post_event(
     for attempt in range(TRIES):
         headers = {"Content-Type": "application/json", HEADER: sign(config.hmac_out(), body, int(time.time()))}
         try:
-            status = poster(config.web_events_url, body, headers, TIMEOUT)
+            status = (poster or _urllib_post)(config.web_events_url, body, headers, TIMEOUT)
         except Exception as exc:  # network error or timeout; keep the class name only, the text may echo the URL
             reason = exc.__class__.__name__
         else:
