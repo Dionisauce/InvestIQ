@@ -1,0 +1,127 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "commission_bps": {
+      "default": 0.0,
+      "description": "Fee on every trade, in hundredths of a percent.",
+      "maximum": 50,
+      "minimum": 0,
+      "title": "Commission (bps)",
+      "type": "number"
+    },
+    "end": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Last day of the data used; empty means the latest available day.",
+      "title": "End date"
+    },
+    "max_weight": {
+      "default": 0.25,
+      "description": "The largest share of the portfolio one stock may hold.",
+      "maximum": 1.0,
+      "minimum": 0.05,
+      "title": "Max weight",
+      "type": "number"
+    },
+    "params": {
+      "additionalProperties": true,
+      "description": "Settings specific to the chosen template; missing ones take their default.",
+      "title": "Template settings",
+      "type": "object"
+    },
+    "rebalance": {
+      "default": "monthly",
+      "description": "How often the portfolio is adjusted.",
+      "enum": [
+        "weekly",
+        "monthly"
+      ],
+      "title": "Rebalance",
+      "type": "string"
+    },
+    "seed": {
+      "default": 0,
+      "description": "Number that makes a run repeatable.",
+      "minimum": 0,
+      "title": "Seed",
+      "type": "integer"
+    },
+    "slippage_bps": {
+      "default": 5.0,
+      "description": "Price lost on every trade, in hundredths of a percent; it can never be switched off.",
+      "maximum": 50,
+      "minimum": 2,
+      "title": "Slippage (bps)",
+      "type": "number"
+    },
+    "spec_version": {
+      "const": 1,
+      "default": 1,
+      "description": "Version of this document format.",
+      "title": "Spec version",
+      "type": "integer"
+    },
+    "start": {
+      "default": "2017-01-01",
+      "description": "First day of the data used, 2017-01-01 or later.",
+      "format": "date",
+      "title": "Start date",
+      "type": "string"
+    },
+    "symbols": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "At least 5 Dow Jones stocks to trade; empty means every member of the index on each day.",
+      "title": "Stocks"
+    },
+    "template": {
+      "description": "Which kind of strategy to test.",
+      "enum": [
+        "trend",
+        "momentum_gbm",
+        "ppo"
+      ],
+      "title": "Strategy template",
+      "type": "string"
+    },
+    "test_months": {
+      "default": 6,
+      "description": "How many months each unseen test window lasts.",
+      "maximum": 12,
+      "minimum": 3,
+      "title": "Test months",
+      "type": "integer"
+    },
+    "train_years": {
+      "default": 2,
+      "description": "How many years of history the strategy learns from.",
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Training years",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "template"
+  ],
+  "title": "ExperimentSpec",
+  "type": "object"
+}

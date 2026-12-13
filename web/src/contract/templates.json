@@ -1,0 +1,52 @@
+{
+  "ppo": {
+    "cost_units": 3,
+    "description": "A reinforcement-learning agent that learns how to split the portfolio between stocks.",
+    "label": "RL portfolio manager",
+    "name": "ppo",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "timesteps": {
+          "default": 50000,
+          "description": "How long the agent trains.",
+          "maximum": 100000,
+          "minimum": 10000,
+          "title": "Training steps",
+          "type": "integer"
+        },
+        "window": {
+          "default": 20,
+          "description": "Days of history the agent sees at each decision.",
+          "maximum": 60,
+          "minimum": 10,
+          "title": "Window (days)",
+          "type": "integer"
+        }
+      },
+      "title": "PPOParams",
+      "type": "object"
+    }
+  },
+  "trend": {
+    "cost_units": 1,
+    "description": "Holds a stock only while its price is above its moving average, otherwise stays in cash.",
+    "label": "Trend follower",
+    "name": "trend",
+    "params": {
+      "additionalProperties": false,
+      "properties": {
+        "lookback": {
+          "default": 200,
+          "description": "Days of prices in the moving average.",
+          "maximum": 300,
+          "minimum": 50,
+          "title": "Lookback (days)",
+          "type": "integer"
+        }
+      },
+      "title": "TrendParams",
+      "type": "object"
+    }
+  }
+}
