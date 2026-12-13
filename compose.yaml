@@ -1,0 +1,41 @@
+x-investiq: &investiq
+  image: investiq:local
+  build: .
+  env_file: .env
+  user: "${INVESTIQ_UID:-10001}:${INVESTIQ_GID:-10001}"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    INVESTIQ_DATA_DIR: /app/data
+    MPLCONFIGDIR: /tmp/matplotlib
+  volumes:
+    - ./data:/app/data
+    - ./models:/app/models:ro
+
+services:
+  trader:
+    <<: *investiq
+    command: trade --strategy rebalance --symbols ${INVESTIQ_SYMBOLS:?set INVESTIQ_SYMBOLS in .env} --dry-run
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  data-download:
+    <<: *investiq
+    profiles: [tools]
+    command: data download --symbols ${INVESTIQ_SYMBOLS:?set INVESTIQ_SYMBOLS in .env}
+    healthcheck:
+      disable: true
+
+  features-build:
+    <<: *investiq
+    profiles: [tools]
+    command: features build --symbols ${INVESTIQ_SYMBOLS:?set INVESTIQ_SYMBOLS in .env}
+    healthcheck:
+      disable: true

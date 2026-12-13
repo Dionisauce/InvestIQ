@@ -1,0 +1,22 @@
+# InvestIQ host cron. Install with: crontab deploy/crontab.example (after editing INVESTIQ_DIR).
+# Cron runs commands with /bin/sh, so the SHELL line below is needed for the date format.
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+INVESTIQ_DIR=/home/deploy/investiq
+
+# Heartbeat check every 15 minutes on weekdays, 13:00-21:59 UTC.
+# That covers the US session in both DST offsets (13:30-20:00 UTC in summer, 14:30-21:00 UTC in winter).
+# The command exits 0 by itself when the market is closed, so the wider window is harmless.
+# It sends the Telegram alert and exits 1 when the heartbeat is missing or older than 90 minutes.
+*/15 13-21 * * 1-5 cd $INVESTIQ_DIR && docker compose run --rm --no-deps -T trader live check-heartbeat --max-age-minutes 90
+
+# Daily data refresh at 22:30 UTC on weekdays, after the close in both DST offsets.
+30 22 * * 1-5 cd $INVESTIQ_DIR && docker compose --profile tools run --rm --no-deps -T data-download && docker compose --profile tools run --rm --no-deps -T features-build
+
+# Daily SQLite backup at 23:15 UTC using the online .backup command (safe while the trader runs).
+# Skipped until the database exists.
+# The percent signs are escaped because cron treats a bare percent sign as a newline.
+15 23 * * * test -f $INVESTIQ_DIR/data/live/investiq.sqlite && mkdir -p $INVESTIQ_DIR/backups && sqlite3 $INVESTIQ_DIR/data/live/investiq.sqlite ".backup '$INVESTIQ_DIR/backups/investiq-$(date -u +\%F).sqlite'"
+
+# Keep 30 days of backups.
+45 23 * * * find $INVESTIQ_DIR/backups -name 'investiq-*.sqlite' -mtime +30 -delete
