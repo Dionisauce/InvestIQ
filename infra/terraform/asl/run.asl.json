@@ -1,0 +1,164 @@
+{
+  "Comment": "One experiment run: plan the walk-forward folds, train them in parallel, aggregate the report.",
+  "StartAt": "Plan",
+  "States": {
+    "Plan": {
+      "Comment": "Input: {run_id, spec, tries, sharpe_variance}. Output: the input plus plan = {data_snapshot, tasks}.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${plan_arn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": {
+        "data_snapshot.$": "$.Payload.data_snapshot",
+        "tasks.$": "$.Payload.tasks"
+      },
+      "ResultPath": "$.plan",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.failure",
+          "Next": "RunFailed"
+        }
+      ],
+      "Next": "TrainFolds"
+    },
+
+    "TrainFolds": {
+      "Comment": "One iteration per fold task (a FoldTask). Each iteration returns {k, kind, key}; the array lands in $.results.",
+      "Type": "Map",
+      "ItemsPath": "$.plan.tasks",
+      "MaxConcurrency": ${map_max_concurrency},
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "IsPpo",
+        "States": {
+          "IsPpo": {
+            "Comment": "Reinforcement-learning folds need the big function.",
+            "Type": "Choice",
+            "Choices": [
+              {
+                "Variable": "$.spec.template",
+                "StringEquals": "ppo",
+                "Next": "FoldLarge"
+              }
+            ],
+            "Default": "Fold"
+          },
+          "Fold": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": {
+              "FunctionName": "${fold_arn}",
+              "Payload.$": "$"
+            },
+            "OutputPath": "$.Payload",
+            "Retry": [
+              {
+                "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                "IntervalSeconds": 2,
+                "MaxAttempts": 3,
+                "BackoffRate": 2
+              }
+            ],
+            "End": true
+          },
+          "FoldLarge": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": {
+              "FunctionName": "${fold_large_arn}",
+              "Payload.$": "$"
+            },
+            "OutputPath": "$.Payload",
+            "Retry": [
+              {
+                "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                "IntervalSeconds": 2,
+                "MaxAttempts": 3,
+                "BackoffRate": 2
+              }
+            ],
+            "End": true
+          }
+        }
+      },
+      "ResultPath": "$.results",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.failure",
+          "Next": "RunFailed"
+        }
+      ],
+      "Next": "Aggregate"
+    },
+
+    "Aggregate": {
+      "Comment": "Input to the handler: {run_id, spec, tries, sharpe_variance, data_snapshot, results}.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${aggregate_arn}",
+        "Payload": {
+          "run_id.$": "$.run_id",
+          "spec.$": "$.spec",
+          "tries.$": "$.tries",
+          "sharpe_variance.$": "$.sharpe_variance",
+          "data_snapshot.$": "$.plan.data_snapshot",
+          "results.$": "$.results"
+        }
+      },
+      "OutputPath": "$.Payload",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.failure",
+          "Next": "RunFailed"
+        }
+      ],
+      "End": true
+    },
+
+    "RunFailed": {
+      "Comment": "Tells the web app the run failed. Input to the handler: {run_id, error, cause}.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${run_failed_arn}",
+        "Payload": {
+          "run_id.$": "$.run_id",
+          "error.$": "$.failure.Error",
+          "cause.$": "$.failure.Cause"
+        }
+      },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+
+    "Failed": {
+      "Type": "Fail",
+      "Error": "RunFailed",
+      "Cause": "The run failed; the web app has been told."
+    }
+  }
+}
