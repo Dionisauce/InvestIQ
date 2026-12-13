@@ -39,8 +39,16 @@ BENCHMARK_SYMBOLS = ["DIA"]
 
 
 def refresh_symbols() -> list[str]:
-    """Everything the daily refresh downloads: the DJIA members followed by the benchmark ETF."""
-    return [*DJIA_SYMBOLS, *BENCHMARK_SYMBOLS]
+    """Everything the daily refresh downloads: every DJIA member since 2017 (removed ones too, so backtests are free
+    of survivorship bias), then the benchmark ETF.
+
+    `DJIA_SYMBOLS` is an older fixed list of 30 and misses members added since 2024 and members removed before; the
+    membership table in `investiq.data.universe` is the source of truth.
+    """
+    from investiq.data.universe import DJIA_MEMBERSHIP
+
+    members = sorted({symbol for symbol, _, _ in DJIA_MEMBERSHIP})
+    return [*members, *BENCHMARK_SYMBOLS]
 
 
 def refresh_all(symbols, settings, start="2017-01-01", client=None):

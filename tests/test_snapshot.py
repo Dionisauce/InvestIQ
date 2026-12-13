@@ -24,6 +24,13 @@ def build(data_dir, store, snapshot_id=None):
 
 def test_dia_is_refreshed_but_not_a_member():
     assert "DIA" in download.refresh_symbols()
+    # Survivorship: every member on any date since 2017 is downloaded, removed (GE, XOM) and recent (NVDA) alike.
+    from investiq.data.universe import members_on
+
+    refreshed = set(download.refresh_symbols())
+    for day in ("2017-01-03", "2018-06-25", "2020-08-28", "2024-11-08", "2026-06-29"):
+        assert set(members_on(day)) <= refreshed, day
+    assert {"GE", "XOM", "NVDA", "GOOGL"} <= refreshed
     assert "DIA" not in download.DJIA_SYMBOLS
     assert len(download.DJIA_SYMBOLS) == 30
 
