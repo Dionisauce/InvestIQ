@@ -1,0 +1,56 @@
+[
+  {
+    "body": "{\"action\":\"start_run\",\"run_id\":\"r1\"}",
+    "expected": "ok",
+    "header": "t=1800000000,v1=5a34a25aca36b5b9dbe2f52b0bbf69cb5928e55ce1a7a5effe91728e76beaef4",
+    "key": "investiq-test-key",
+    "name": "valid",
+    "now": 1800000000,
+    "t": 1800000000
+  },
+  {
+    "body": "{\"action\":\"start_run\",\"run_id\":\"r1\"}",
+    "expected": "bad_signature",
+    "header": "t=1800000000,v1=5a34a25aca36b5b9dbe2f52b0bbf69cb5928e55ce1a7a5effe91728e76beaef4",
+    "key": "another-key",
+    "name": "wrong_key",
+    "now": 1800000000,
+    "t": 1800000000
+  },
+  {
+    "body": "{\"action\":\"start_run\",\"run_id\":\"r2\"}",
+    "expected": "bad_signature",
+    "header": "t=1800000000,v1=5a34a25aca36b5b9dbe2f52b0bbf69cb5928e55ce1a7a5effe91728e76beaef4",
+    "key": "investiq-test-key",
+    "name": "tampered_body",
+    "now": 1800000000,
+    "t": 1800000000
+  },
+  {
+    "body": "{\"action\":\"start_run\",\"run_id\":\"r1\"}",
+    "expected": "stale",
+    "header": "t=1800000000,v1=5a34a25aca36b5b9dbe2f52b0bbf69cb5928e55ce1a7a5effe91728e76beaef4",
+    "key": "investiq-test-key",
+    "name": "stale",
+    "now": 1800000301,
+    "t": 1800000000
+  },
+  {
+    "body": "{\"action\":\"start_run\",\"run_id\":\"r1\"}",
+    "expected": "future",
+    "header": "t=1800000000,v1=5a34a25aca36b5b9dbe2f52b0bbf69cb5928e55ce1a7a5effe91728e76beaef4",
+    "key": "investiq-test-key",
+    "name": "future",
+    "now": 1799999699,
+    "t": 1800000000
+  },
+  {
+    "body": "{\"action\":\"start_run\",\"run_id\":\"r1\"}",
+    "expected": "malformed",
+    "header": "t=abc,v1=zz",
+    "key": "investiq-test-key",
+    "name": "malformed",
+    "now": 1800000000,
+    "t": 1800000000
+  }
+]
