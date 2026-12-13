@@ -162,7 +162,11 @@ def fit_momentum(
     if x.empty:
         raise ValueError("no complete training rows: need more than 252 + 21 sessions of history")
     model = HistGradientBoostingRegressor(
-        max_iter=params.max_iter, learning_rate=params.learning_rate, max_depth=params.max_depth, random_state=seed
+        max_iter=params.max_iter,
+        learning_rate=params.learning_rate,
+        max_depth=params.max_depth,
+        early_stopping=False,  # max_iter is a user-facing setting: it must mean exactly that many trees
+        random_state=seed,
     )
     model.fit(x.to_numpy(), y.to_numpy())
     return MomentumStrategy(model, params, freq, list(train_close.columns))
