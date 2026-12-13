@@ -24,21 +24,21 @@ app.add_typer(spec_app, name="spec")
 
 @data_app.command("download")
 def data_download(
-    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: the DJIA list)."),
+    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: all Dow members since 2017 + DIA)."),
     start: str = typer.Option("2017-01-01", "--start", help="First day to download (YYYY-MM-DD)."),
 ) -> None:
     """Re-download adjusted 30-minute SIP bars into data/bars/30Min, one Parquet file per symbol (needs API keys)."""
     import pandas as pd
 
     from investiq.data.bars import MissingApiKeys
-    from investiq.data.download import DJIA_SYMBOLS, refresh_all
+    from investiq.data.download import refresh_all, refresh_symbols
     from investiq.settings import Settings
 
     try:
         pd.Timestamp(start)
     except ValueError as exc:
         raise typer.BadParameter(f"{start!r} is not a date", param_hint="--start") from exc
-    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else DJIA_SYMBOLS
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else refresh_symbols()
     if not names:
         raise typer.BadParameter("no symbols given", param_hint="--symbols")
     try:
@@ -58,15 +58,15 @@ class Timeframe(str, Enum):
 
 @features_app.command("build")
 def features_build(
-    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: the DJIA list)."),
+    symbols: str = typer.Option(None, "--symbols", help="Comma-separated tickers (default: all Dow members since 2017 + DIA)."),
     timeframe: Timeframe = typer.Option(Timeframe.hourly, "--timeframe", help="Bar size of the dataset."),
 ) -> None:
     """Build the point-in-time dataset from data/bars into data/processed/<timeframe> (no backfill)."""
     from investiq.data.dataset import build_panel, gap_report, save_panel
-    from investiq.data.download import DJIA_SYMBOLS
+    from investiq.data.download import refresh_symbols
     from investiq.settings import Settings
 
-    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else DJIA_SYMBOLS
+    names = [s.strip().upper() for s in symbols.split(",") if s.strip()] if symbols else refresh_symbols()
     if not names:
         raise typer.BadParameter("no symbols given", param_hint="--symbols")
     data_dir = Settings().data_dir

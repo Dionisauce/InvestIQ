@@ -59,10 +59,10 @@ def test_cli_passes_symbols_and_start(clean_env, calls):
     assert calls == [(["AAPL", "MSFT"], "2020-01-01")]
 
 
-def test_cli_defaults_to_djia_and_2017(clean_env, calls):
+def test_cli_defaults_to_every_member_since_2017_plus_dia(clean_env, calls):
     assert runner.invoke(app, ["data", "download"]).exit_code == 0
-    assert calls == [(download.DJIA_SYMBOLS, "2017-01-01")]
-    assert len(download.DJIA_SYMBOLS) == 30
+    assert calls == [(download.refresh_symbols(), "2017-01-01")]
+    assert {"GE", "NVDA", "DIA"} <= set(download.refresh_symbols())
 
 
 def test_cli_rejects_bad_start(clean_env):
