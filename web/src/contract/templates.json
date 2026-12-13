@@ -1,4 +1,50 @@
 {
+  "momentum_gbm": {
+    "cost_units": 1,
+    "description": "A model learns which stocks tend to rise next month and holds the few it ranks highest.",
+    "label": "Momentum learner",
+    "name": "momentum_gbm",
+    "params": {
+      "additionalProperties": false,
+      "description": "Knobs of the momentum learner, with the ranges the UI offers.",
+      "properties": {
+        "k": {
+          "default": 5,
+          "description": "How many stocks it holds at a time.",
+          "maximum": 15,
+          "minimum": 3,
+          "title": "Stocks held",
+          "type": "integer"
+        },
+        "learning_rate": {
+          "default": 0.05,
+          "description": "How strongly each new tree corrects the last.",
+          "maximum": 0.3,
+          "minimum": 0.02,
+          "title": "Learning speed",
+          "type": "number"
+        },
+        "max_depth": {
+          "default": 3,
+          "description": "How many yes/no questions each tree may chain.",
+          "maximum": 6,
+          "minimum": 2,
+          "title": "Tree depth",
+          "type": "integer"
+        },
+        "max_iter": {
+          "default": 150,
+          "description": "How many small decision trees it adds.",
+          "maximum": 300,
+          "minimum": 50,
+          "title": "Learning rounds",
+          "type": "integer"
+        }
+      },
+      "title": "MomentumParams",
+      "type": "object"
+    }
+  },
   "ppo": {
     "cost_units": 3,
     "description": "A reinforcement-learning agent that learns how to split the portfolio between stocks.",

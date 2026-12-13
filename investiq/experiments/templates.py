@@ -133,9 +133,8 @@ class PPOTemplate:
     cost_units = 3
 
     def fit(self, train: Panel, spec: ExperimentSpec, train_end: pd.Timestamp) -> Strategy:
-        from investiq.strategies.ppo import ppo_factory
-
         check_train_end(train, train_end)
+        from investiq.strategies.ppo import ppo_factory
 
         return ppo_factory(ppo_config(spec))(train)
 

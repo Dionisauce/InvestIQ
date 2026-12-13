@@ -71,9 +71,17 @@ def test_unknown_field_and_template_refused():
     assert error["loc"] == ("template",)
 
 
-def test_momentum_gbm_is_not_available_yet():
-    (error,) = errors(template="momentum_gbm")
-    assert error["loc"] == ("template",) and "not available yet" in error["msg"]
+def test_momentum_gbm_is_a_valid_template():
+    spec = ExperimentSpec(template="momentum_gbm", params={"k": 7})
+    assert spec.params == {"k": 7, "max_iter": 150, "learning_rate": 0.05, "max_depth": 3}
+
+
+def test_template_names_match_the_registry():
+    from typing import get_args
+
+    from investiq.experiments.templates import TEMPLATES
+
+    assert set(get_args(ExperimentSpec.model_fields["template"].annotation)) == set(TEMPLATES)
 
 
 def test_params_are_validated_by_the_template():
