@@ -146,7 +146,7 @@ def _run_window(
     bars_per_year: float,
     benchmark: pd.Series | None = None,
 ) -> tuple[SimResult, dict]:
-    """Weights -> simulation with fresh cash -> metrics for one test window. Shared by `run_walk_forward` and `run_fold`."""
+    """Weights -> simulation with fresh cash -> metrics for one window. Shared by `run_walk_forward` and `run_fold`."""
     result = simulate(test_open, test_close, weights, initial_cash, costs)
     return result, compute_metrics(result, bars_per_year, benchmark)
 
@@ -178,7 +178,9 @@ def run_walk_forward(
         bench_windows.append(bench_window)
         for name, factory in factories.items():
             weights = _test_weights(factory(train), close, fold)
-            result, metrics = _run_window(weights, test_open, test_close, initial_cash, costs, bars_per_year, bench_window)
+            result, metrics = _run_window(
+                weights, test_open, test_close, initial_cash, costs, bars_per_year, bench_window
+            )
             fold_results[name].append(result)
             rows.append({"fold": i, "strategy": name, **metrics})
 

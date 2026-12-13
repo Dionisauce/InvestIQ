@@ -38,7 +38,11 @@ from investiq.experiments.templates import INDEX_ETF, TEMPLATES, align, traded_s
 
 INITIAL_CASH = 10_000.0
 STRATEGIES = ("candidate", "buy_hold", "rebalance", "trend", "index_etf")
-_BASELINE_FACTORIES = {"buy_hold": BASELINES["buy-hold"], "rebalance": BASELINES["rebalance"], "trend": BASELINES["trend"]}
+_BASELINE_FACTORIES = {
+    "buy_hold": BASELINES["buy-hold"],
+    "rebalance": BASELINES["rebalance"],
+    "trend": BASELINES["trend"],
+}
 _FILL_COLUMNS = ["time", "symbol", "side", "shares", "fill_price", "notional", "cost"]
 
 
@@ -107,7 +111,7 @@ def plan_folds(spec: ExperimentSpec, panel: Panel, run_id: str, data_snapshot: s
 
     tasks = [task(k, "test", f.train_start, f.train_end, f.test_start, f.test_end) for k, f in enumerate(folds)]
     last = index[-1]
-    end = last + pd.Timedelta(days=1)
+    end = last + pd.DateOffset(days=1)
     start = max(index[0], last - pd.DateOffset(years=spec.train_years))
     return [*tasks, task(len(folds), "final", start, end, end, None)]
 
@@ -120,10 +124,7 @@ def constrain(weights: pd.DataFrame, member: pd.DataFrame, max_weight: float) ->
 
 def _strategy_result(result: SimResult, metrics: dict) -> StrategyResult:
     trades = result.trades
-    fills = [
-        {**row, "time": pd.Timestamp(row["time"]).isoformat()}
-        for row in trades[_FILL_COLUMNS].to_dict("records")
-    ]
+    fills = [{**row, "time": pd.Timestamp(row["time"]).isoformat()} for row in trades[_FILL_COLUMNS].to_dict("records")]
     return StrategyResult(
         dates=[t.isoformat() for t in result.equity.index],
         values=result.equity.tolist(),
@@ -135,9 +136,7 @@ def _strategy_result(result: SimResult, metrics: dict) -> StrategyResult:
     )
 
 
-def run_fold(
-    task: FoldTask, panel: Panel, artifacts_dir: Path, membership: pd.DataFrame | None = None
-) -> FoldResult:
+def run_fold(task: FoldTask, panel: Panel, artifacts_dir: Path, membership: pd.DataFrame | None = None) -> FoldResult:
     """Run one task. `membership` (index x symbols, True = in the Dow on that row) defaults to the real table."""
     spec, template = task.spec, TEMPLATES[task.spec.template]
     index = panel.index

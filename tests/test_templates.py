@@ -7,7 +7,6 @@ from investiq.experiments.spec import ExperimentSpec
 from investiq.experiments.templates import FREQ, TEMPLATES, PPOParams, TrendParams, ppo_config
 from investiq.strategies.baselines import TrendFilter, _period_starts
 
-
 END = pd.Timestamp("2030-01-01", tz="UTC")  # after every synthetic bar
 
 
