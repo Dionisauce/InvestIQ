@@ -137,6 +137,20 @@ def _stitch_benchmark(windows: list[pd.Series]) -> pd.Series:
     return pd.concat(out)
 
 
+def _run_window(
+    weights: pd.DataFrame,
+    test_open: pd.DataFrame,
+    test_close: pd.DataFrame,
+    initial_cash: float,
+    costs: CostModel,
+    bars_per_year: float,
+    benchmark: pd.Series | None = None,
+) -> tuple[SimResult, dict]:
+    """Weights -> simulation with fresh cash -> metrics for one window. Shared by `run_walk_forward` and `run_fold`."""
+    result = simulate(test_open, test_close, weights, initial_cash, costs)
+    return result, compute_metrics(result, bars_per_year, benchmark)
+
+
 def run_walk_forward(
     factories: dict[str, StrategyFactory],
     panel: Panel,
@@ -164,9 +178,11 @@ def run_walk_forward(
         bench_windows.append(bench_window)
         for name, factory in factories.items():
             weights = _test_weights(factory(train), close, fold)
-            result = simulate(test_open, test_close, weights, initial_cash, costs)
+            result, metrics = _run_window(
+                weights, test_open, test_close, initial_cash, costs, bars_per_year, bench_window
+            )
             fold_results[name].append(result)
-            rows.append({"fold": i, "strategy": name, **compute_metrics(result, bars_per_year, bench_window)})
+            rows.append({"fold": i, "strategy": name, **metrics})
 
     stitched = {name: _stitch(parts, initial_cash) for name, parts in fold_results.items()}
     stitched_bench = None if bench is None else _stitch_benchmark(bench_windows)

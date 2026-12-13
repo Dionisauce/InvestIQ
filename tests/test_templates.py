@@ -7,6 +7,8 @@ from investiq.experiments.spec import ExperimentSpec
 from investiq.experiments.templates import FREQ, TEMPLATES, PPOParams, TrendParams, ppo_config
 from investiq.strategies.baselines import TrendFilter, _period_starts
 
+END = pd.Timestamp("2030-01-01", tz="UTC")  # after every synthetic bar
+
 
 def synthetic_panel(days: int = 400, symbols=("AAA", "BBB", "CCC")) -> Panel:
     index = pd.bdate_range("2020-01-01", periods=days, tz="UTC", name="t")
@@ -19,9 +21,13 @@ def synthetic_panel(days: int = 400, symbols=("AAA", "BBB", "CCC")) -> Panel:
     return Panel("1D", {"open": close.shift(1).bfill(), "close": close})
 
 
-def test_registry_has_trend_and_ppo_only():
-    assert set(TEMPLATES) == {"trend", "ppo"}
-    assert (TEMPLATES["trend"].cost_units, TEMPLATES["ppo"].cost_units) == (1, 3)
+def test_registry_has_trend_momentum_and_ppo():
+    assert set(TEMPLATES) == {"trend", "momentum_gbm", "ppo"}
+    assert (TEMPLATES["trend"].cost_units, TEMPLATES["momentum_gbm"].cost_units, TEMPLATES["ppo"].cost_units) == (
+        1,
+        1,
+        3,
+    )
     for name, template in TEMPLATES.items():
         assert template.name == name and template.label and template.description
 
@@ -38,7 +44,7 @@ def test_frequencies_are_supported_by_the_engine():
 def test_trend_fit_is_causal(rebalance):
     panel = synthetic_panel()
     spec = ExperimentSpec(template="trend", rebalance=rebalance, params={"lookback": 60})
-    strategy = TEMPLATES["trend"].fit(panel, spec)
+    strategy = TEMPLATES["trend"].fit(panel, spec, END)
     assert isinstance(strategy, TrendFilter)
     assert strategy.lookback_bars == 60 and strategy.freq == FREQ[rebalance]
     assert strategy.weights == pytest.approx({s: 1 / 3 for s in panel.symbols})
@@ -57,7 +63,7 @@ def test_trend_fit_is_causal(rebalance):
 def test_trend_fit_skips_symbols_without_training_prices():
     panel = synthetic_panel()
     panel.fields["close"]["CCC"] = np.nan
-    strategy = TEMPLATES["trend"].fit(panel, ExperimentSpec(template="trend"))
+    strategy = TEMPLATES["trend"].fit(panel, ExperimentSpec(template="trend"), END)
     assert strategy.weights == pytest.approx({"AAA": 0.5, "BBB": 0.5})
 
 
@@ -65,12 +71,12 @@ def test_trend_fit_refuses_an_empty_training_window():
     panel = synthetic_panel()
     panel.fields["close"][:] = np.nan
     with pytest.raises(ValueError, match="no prices"):
-        TEMPLATES["trend"].fit(panel, ExperimentSpec(template="trend"))
+        TEMPLATES["trend"].fit(panel, ExperimentSpec(template="trend"), END)
 
 
 def test_trend_save_load_round_trip(tmp_path):
     template = TEMPLATES["trend"]
-    strategy = template.fit(synthetic_panel(), ExperimentSpec(template="trend", rebalance="weekly"))
+    strategy = template.fit(synthetic_panel(), ExperimentSpec(template="trend", rebalance="weekly"), END)
     template.save(strategy, tmp_path / "m")
     loaded = template.load(tmp_path / "m")
     assert (loaded.weights, loaded.lookback_bars, loaded.freq) == (strategy.weights, 200, "W")

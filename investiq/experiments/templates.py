@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
 from investiq.backtest.sim import CostModel
@@ -17,12 +18,36 @@ from investiq.backtest.walkforward import _investable
 from investiq.data.dataset import Panel
 from investiq.strategies.base import Strategy
 from investiq.strategies.baselines import TrendFilter
+from investiq.strategies.momentum_gbm import MomentumParams, MomentumStrategy, fit_momentum
 
 if TYPE_CHECKING:
     from investiq.experiments.spec import ExperimentSpec
 
 # TrendFilter freq by spec.rebalance: pandas period aliases that `baselines._period_starts` supports.
 FREQ = {"monthly": "ME", "weekly": "W"}
+
+INDEX_ETF = "DIA"  # only the index ETF: never traded by a template
+
+
+def traded_symbols(panel: Panel, spec: ExperimentSpec) -> list[str]:
+    """`spec.symbols`, or every symbol of the panel except the index ETF."""
+    return list(spec.symbols) if spec.symbols else [s for s in panel.symbols if s != INDEX_ETF]
+
+
+def align(moment, index: pd.DatetimeIndex) -> pd.Timestamp:
+    """`moment` as a Timestamp comparable with `index` (same time zone, or naive UTC for a naive index)."""
+    ts = pd.Timestamp(moment)
+    if index.tz is None:
+        return ts if ts.tz is None else ts.tz_convert("UTC").tz_localize(None)
+    return ts.tz_localize(index.tz) if ts.tz is None else ts.tz_convert(index.tz)
+
+
+def check_train_end(train: Panel, train_end) -> pd.Timestamp:
+    """Refuse a training panel that reaches `train_end`: it would hold bars of the test window."""
+    end = align(train_end, train.index)
+    if len(train.index) and train.index.max() >= end:
+        raise ValueError(f"training data reaches train_end ({train.index.max()} >= {end}); pass training data only")
+    return end
 
 
 class Template(Protocol):
@@ -32,7 +57,7 @@ class Template(Protocol):
     params_model: type[BaseModel]
     cost_units: int  # quota weight of one run
 
-    def fit(self, train: Panel, spec: ExperimentSpec) -> Strategy: ...
+    def fit(self, train: Panel, spec: ExperimentSpec, train_end: pd.Timestamp) -> Strategy: ...
 
     def save(self, strategy: Strategy, path: Path) -> None: ...
 
@@ -55,7 +80,8 @@ class TrendTemplate:
     cost_units = 1
     _FILE = "trend.json"
 
-    def fit(self, train: Panel, spec: ExperimentSpec) -> Strategy:
+    def fit(self, train: Panel, spec: ExperimentSpec, train_end: pd.Timestamp) -> Strategy:
+        check_train_end(train, train_end)
         symbols = _investable(train)
         if not symbols:
             raise ValueError("the training window has no prices")
@@ -106,7 +132,8 @@ class PPOTemplate:
     params_model = PPOParams
     cost_units = 3
 
-    def fit(self, train: Panel, spec: ExperimentSpec) -> Strategy:
+    def fit(self, train: Panel, spec: ExperimentSpec, train_end: pd.Timestamp) -> Strategy:
+        check_train_end(train, train_end)
         from investiq.strategies.ppo import ppo_factory
 
         return ppo_factory(ppo_config(spec))(train)
@@ -120,5 +147,28 @@ class PPOTemplate:
         return PPOStrategy.load(Path(path))
 
 
-# "momentum_gbm" is a valid ExperimentSpec template name that is registered here once its template exists.
-TEMPLATES: dict[str, Template] = {t.name: t for t in (TrendTemplate(), PPOTemplate())}
+class MomentumTemplate:
+    name = "momentum_gbm"
+    label = "Momentum learner"
+    description = "A model learns which stocks tend to rise next month and holds the few it ranks highest."
+    params_model = MomentumParams
+    cost_units = 1
+
+    def fit(self, train: Panel, spec: ExperimentSpec, train_end: pd.Timestamp) -> Strategy:
+        end = check_train_end(train, train_end)
+        close = train.fields["close"][traded_symbols(train, spec)]
+        params = MomentumParams.model_validate(spec.params)
+        return fit_momentum(close, end, params, seed=spec.seed, freq=FREQ[spec.rebalance])
+
+    def save(self, strategy: Strategy, path: Path) -> None:
+        if not isinstance(strategy, MomentumStrategy):
+            raise TypeError(f"expected a MomentumStrategy, got {type(strategy).__name__}")
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        strategy.save(path)
+
+    def load(self, path: Path) -> Strategy:
+        return MomentumStrategy.load(Path(path))
+
+
+TEMPLATES: dict[str, Template] = {t.name: t for t in (TrendTemplate(), MomentumTemplate(), PPOTemplate())}

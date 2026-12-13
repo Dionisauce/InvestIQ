@@ -69,15 +69,6 @@ class ExperimentSpec(BaseModel):
     )
     seed: int = Field(0, ge=0, title="Seed", description="Number that makes a run repeatable.")
 
-    @field_validator("template")
-    @classmethod
-    def _registered(cls, value: str) -> str:
-        from investiq.experiments.templates import TEMPLATES
-
-        if value not in TEMPLATES:
-            raise ValueError(f"template {value!r} is not available yet; available: {', '.join(sorted(TEMPLATES))}")
-        return value
-
     @field_validator("start")
     @classmethod
     def _start_floor(cls, value: date) -> date:

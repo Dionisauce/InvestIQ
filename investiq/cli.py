@@ -444,18 +444,16 @@ def run(
     out: Path = typer.Option(Path("reports"), "--out", help="Folder for run folders."),
 ) -> None:
     """Run one experiment spec as a walk-forward backtest; writes a run folder under --out."""
-    import pandas as pd
+    import shutil
+
     from pydantic import ValidationError
 
-    from investiq.backtest.metrics import BARS_PER_YEAR
     from investiq.backtest.registry import new_run
     from investiq.backtest.report import write_report
-    from investiq.backtest.sim import CostModel
-    from investiq.backtest.walkforward import BASELINES, folds_markdown, make_folds, run_walk_forward
-    from investiq.data.dataset import Panel, load_panel
-    from investiq.data.universe import SESSION_TZ
+    from investiq.data.dataset import load_panel
+    from investiq.experiments.aggregate import aggregate, chain
+    from investiq.experiments.fold import INITIAL_CASH, plan_folds, run_fold
     from investiq.experiments.spec import ExperimentSpec, engine_version
-    from investiq.experiments.templates import TEMPLATES
 
     try:
         spec = ExperimentSpec.model_validate_json(spec_json.read_text())
@@ -477,37 +475,26 @@ def run(
     if missing:
         typer.echo(f"run: not in the panel: {', '.join(missing)}", err=True)
         raise typer.Exit(1)
-    index = panel.index
-    days = (
-        (index.tz_localize("UTC") if index.tz is None else index).tz_convert(SESSION_TZ).tz_localize(None).normalize()
-    )
-    keep = days >= pd.Timestamp(spec.start)
-    if spec.end is not None:
-        keep &= days <= pd.Timestamp(spec.end)  # `end` is the last day included
-    window = Panel("1D", {name: frame.loc[keep] for name, frame in panel.fields.items()})
-    traded = Panel("1D", {name: frame[wanted] for name, frame in window.fields.items()})
-    bench = "DIA" if "DIA" in panel.symbols else None
-    template = TEMPLATES[spec.template]
-    costs = CostModel(commission_bps=spec.commission_bps, slippage_bps=spec.slippage_bps)
-    initial_cash = 10_000.0
-    factories = {"candidate": lambda train: template.fit(train, spec), **BASELINES}
+    if "DIA" not in panel.symbols:
+        typer.echo("run: the panel needs DIA, the index ETF", err=True)
+        raise typer.Exit(1)
+
+    config = {"spec": spec.model_dump(mode="json"), "engine_version": engine_version(), "initial_cash": INITIAL_CASH}
+    files = sorted((Path(data_dir) / "processed" / "1D").glob("*.parquet"))
+    run_dir = new_run("run", config, data_dir, root=out, data_files=files)
+    run_id = run_dir.path.name
     try:
-        folds = make_folds(
-            traded.index, train_years=spec.train_years, test_months=spec.test_months, step_months=spec.test_months
-        )
-        # the benchmark is looked up in the window panel, which still has DIA
-        result = run_walk_forward(
-            factories, traded, folds, costs, initial_cash, BARS_PER_YEAR["1D"],
-            window.fields["close"][bench] if bench else None,
-        )  # fmt: skip
+        tasks = plan_folds(spec, panel, run_id, panel.index[-1].date().isoformat())
+        results = [run_fold(task, panel, run_dir.path / "artifacts") for task in tasks]
+        report = aggregate(spec, results, run_id, tasks[0].data_snapshot, tries=1)
     except ValueError as exc:
+        shutil.rmtree(run_dir.path)  # the folder was created a moment ago, for this run only
         typer.echo(f"run: {exc}", err=True)
         raise typer.Exit(1) from exc
 
-    config = {"spec": spec.model_dump(mode="json"), "engine_version": engine_version(), "initial_cash": initial_cash}
-    files = sorted((Path(data_dir) / "processed" / "1D").glob("*.parquet"))
-    run_dir = new_run("run", config, data_dir, root=out, data_files=files)
-    write_report(result.stitched, result.stitched_metrics, run_dir.path)
-    (run_dir.path / "folds.md").write_text(folds_markdown(result))
+    (run_dir.path / "report_v1.json").write_text(report.compact().to_json() + "\n")
+    (run_dir.path / "report.full.json").write_text(report.to_json() + "\n")
+    write_report(chain(results), report.chained.metrics, run_dir.path)
     (run_dir.path / "spec.json").write_text(spec.model_dump_json(indent=2) + "\n")
+    typer.echo(report.verdict.headline)
     typer.echo(f"run dir: {run_dir.path}")
