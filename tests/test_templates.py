@@ -45,7 +45,12 @@ def test_trend_fit_is_causal(rebalance):
     close = panel.fields["close"]
     full = strategy.target_weights(close)
     assert full.notna().any().any()
-    for cut in (80, 150, 301):
+    # Weights only change on rebalance rows, so each cut ends ON a rebalance row (after warm-up): a peek at the
+    # next bar would change that last row. Arbitrary cuts alone can miss a leak (non-rebalance rows are NaN).
+    rebalance_rows = np.flatnonzero(_period_starts(close.index, strategy.freq))
+    cuts = [int(r) + 1 for r in rebalance_rows if r >= 60][:8]
+    assert len(cuts) >= 3
+    for cut in (*cuts, 80, 150, 301):
         pd.testing.assert_frame_equal(strategy.target_weights(close.iloc[:cut]), full.iloc[:cut])
 
 
