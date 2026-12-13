@@ -1,0 +1,102 @@
+{
+  "Comment": "Weekday data refresh, then advance every bot's paper ledger when a new session exists.",
+  "TimeoutSeconds": 3600,
+  "StartAt": "Refresh",
+  "States": {
+    "Refresh": {
+      "Comment": "Input: {}. Output: {new_session, snapshot_id (only with a new session), bots, failed}.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${refresh_arn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "IsNewSession"
+    },
+
+    "IsNewSession": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.new_session",
+          "BooleanEquals": true,
+          "Next": "StepBots"
+        }
+      ],
+      "Default": "NoNewSession"
+    },
+
+    "NoNewSession": {
+      "Type": "Succeed"
+    },
+
+    "StepBots": {
+      "Comment": "One iteration per bot id in $.bots. Each iteration gets {bot_id, snapshot_id}.",
+      "Type": "Map",
+      "ItemsPath": "$.bots",
+      "ItemSelector": {
+        "bot_id.$": "$$.Map.Item.Value",
+        "snapshot_id.$": "$.snapshot_id"
+      },
+      "MaxConcurrency": 5,
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "ForwardStep",
+        "States": {
+          "ForwardStep": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": {
+              "FunctionName": "${forward_step_arn}",
+              "Payload.$": "$"
+            },
+            "OutputPath": "$.Payload",
+            "Retry": [
+              {
+                "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+                "IntervalSeconds": 2,
+                "MaxAttempts": 3,
+                "BackoffRate": 2
+              }
+            ],
+            "End": true
+          }
+        }
+      },
+      "ResultPath": "$.steps",
+      "Next": "DailyDone"
+    },
+
+    "DailyDone": {
+      "Comment": "Tells the web app the day is finished. Input to the handler: {snapshot_id}.",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${daily_done_arn}",
+        "Payload": {
+          "snapshot_id.$": "$.snapshot_id"
+        }
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "End": true
+    }
+  }
+}
