@@ -188,4 +188,3 @@ def test_index_bot_holds_dia_after_second_day():
     assert day2.shares["DIA"] > 0 and day2.cash < 1e-6
     assert day2.shares["DIA"] * 102.0 == pytest.approx(day2.history[-1][1], rel=1e-9)
     assert day2.pending == {"DIA": 1.0}
-
