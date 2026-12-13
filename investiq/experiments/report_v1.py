@@ -48,6 +48,7 @@ class VerdictV1(BaseModel):
     dsr: float | None
     tries: int
     luck_reading: str
+    luck_sentence: str  # fixed sentence from honesty.verdict, so the web app never rebuilds wording
 
 
 class WarningV1(BaseModel):

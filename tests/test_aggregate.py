@@ -84,3 +84,9 @@ def test_undefined_numbers_are_null_not_nan(run):
     assert "NaN" not in report.to_json() and "Infinity" not in report.to_json()
     assert math.isfinite(report.chained.curves["candidate"][-1])
     assert isinstance(FoldResult.model_validate_json(results[0].model_dump_json()), FoldResult)
+
+
+def test_verdict_carries_the_fixed_luck_sentence(run):
+    spec, results = run
+    report = aggregate(spec, results, "r", "s", tries=14)
+    assert report.verdict.luck_sentence == f"With 14 tries, a result this good is {report.verdict.luck_reading}."

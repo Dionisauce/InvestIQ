@@ -141,6 +141,28 @@ def test_membership_end_zeroes_the_weight_and_sells(tmp_path):
     assert not [f for f in default.fills if f["side"] == "sell"]
 
 
+def test_a_stock_that_joined_later_is_outside_the_universe(tmp_path):
+    """NVDA joined the Dow on 2024-11-08: in a 2019 test window it is not traded, and the baselines spread their
+    weight over the real members instead of leaving NVDA's share in cash."""
+    base = make_panel()
+    rng = np.random.default_rng(9)
+    nvda = 100 * np.exp(np.cumsum(rng.normal(0.001, 0.02, len(base.index))))
+    fields = {}
+    for name, frame in base.fields.items():
+        frame = frame.copy()
+        frame.insert(len(SYMBOLS), "NVDA", nvda if name == "close" else np.r_[nvda[0], nvda[:-1]])
+        fields[name] = frame
+    panel = Panel("1D", fields)
+    spec = make_spec(max_weight=1.0)
+    task = first_test_task(spec, panel)
+    result = run_fold(task, panel, tmp_path).strategies["buy_hold"]
+    assert not [f for f in result.fills if f["symbol"] == "NVDA"]
+    # fully invested among the 5 members after the first fill (not 5/6 invested with NVDA's sixth in cash)
+    assert result.cash[5] / result.values[5] < 0.02
+    final = run_fold(plan_folds(spec, panel, "run1", "s")[-1], panel, tmp_path)
+    assert final.model_path is not None
+
+
 def test_run_fold_refuses_a_train_window_that_reaches_the_test_window(tmp_path):
     panel, spec = make_panel(), make_spec()
     task = first_test_task(spec, panel)

@@ -136,8 +136,31 @@ def _strategy_result(result: SimResult, metrics: dict) -> StrategyResult:
     )
 
 
+def members_at(symbols: list[str], row: pd.Timestamp, membership: pd.DataFrame | None = None) -> list[str]:
+    """Point-in-time universe: the symbols that were Dow members on `row`.
+
+    A window trades only these, so strategies spread their weight over the real index of the day (equal weight =
+    1/30, not 1/41 with the non-members zeroed into cash), and a stock that joined later is never picked.
+    A custom `membership` that does not cover `row` (tests pass one for the test rows only) leaves `symbols` as is.
+    """
+    if membership is None:
+        mask = membership_mask(pd.DatetimeIndex([row]), symbols).iloc[0]
+    elif row in membership.index:
+        mask = membership.reindex(columns=symbols).loc[row].fillna(False).astype(bool)
+    else:
+        return list(symbols)
+    keep = [s for s in symbols if bool(mask[s])]
+    if not keep:
+        raise ValueError(f"no Dow member among the traded symbols on {row}")
+    return keep
+
+
 def run_fold(task: FoldTask, panel: Panel, artifacts_dir: Path, membership: pd.DataFrame | None = None) -> FoldResult:
-    """Run one task. `membership` (index x symbols, True = in the Dow on that row) defaults to the real table."""
+    """Run one task. `membership` (index x symbols, True = in the Dow on that row) defaults to the real table.
+
+    The traded universe is the members on the first test bar (on the last session for `final`); a member leaving
+    during the window is zeroed from that row by `constrain`.
+    """
     spec, template = task.spec, TEMPLATES[task.spec.template]
     index = panel.index
     train_start, train_end = align(task.train_start, index), align(task.train_end, index)
@@ -145,6 +168,12 @@ def run_fold(task: FoldTask, panel: Panel, artifacts_dir: Path, membership: pd.D
     if train_end > test_start:
         raise ValueError(f"training window ends after the test window starts ({train_end} > {test_start})")
     symbols = traded_symbols(panel, spec)
+    if task.kind == "final":
+        symbols = members_at(symbols, index[index < train_end][-1], membership)
+    else:
+        first_test = index[index >= test_start]
+        if len(first_test):
+            symbols = members_at(symbols, first_test[0], membership)
     traded = Panel(panel.timeframe, {name: frame[symbols] for name, frame in panel.fields.items()})
 
     if task.kind == "final":

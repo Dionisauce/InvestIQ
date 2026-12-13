@@ -19,7 +19,7 @@ def tiny_panel() -> Panel:
     close = pd.DataFrame(
         100 * np.exp(np.cumsum(rng.normal(0.0004, 0.01, (len(index), 4)), axis=0)),
         index=index,
-        columns=["AAA", "BBB", "CCC", "DIA"],
+        columns=["AAPL", "MSFT", "JPM", "DIA"],  # real Dow members over the whole period, so they are traded
     )
     return Panel(
         "1D", {"open": close.shift(1).bfill(), "high": close, "low": close, "close": close, "volume": close * 0 + 1.0}
@@ -53,6 +53,7 @@ def test_run_end_to_end(workdir):
     assert report["report_version"] == 1 and report["run_id"] == run.name
     assert report["verdict"]["headline"] in result.output
     assert "excess_cagr" in metrics["candidate"]  # DIA is the benchmark
+    assert metrics["buy_hold"]["turnover"] > 0  # the members were actually traded, not masked into cash
     config = json.loads((run / "config.json").read_text())["config"]
     assert config["spec"]["params"] == {"lookback": 60} and config["spec"]["rebalance"] == "weekly"
     assert json.loads((run / "spec.json").read_text())["template"] == "trend"

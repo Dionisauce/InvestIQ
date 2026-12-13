@@ -116,6 +116,7 @@ def aggregate(
             dsr=_nan_to_none(dsr_value),
             tries=tries,
             luck_reading=verdict_.luck_reading,
+            luck_sentence=verdict_.luck_sentence,
         ),
         warnings=[WarningV1(code=w.code, text=w.text) for w in verdict_.warnings],
     )
