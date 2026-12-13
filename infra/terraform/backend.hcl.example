@@ -1,0 +1,5 @@
+# Copy to backend.hcl and replace <account_id> with the bootstrap output.
+bucket  = "investiq-tfstate-<account_id>"
+key     = "investiq/terraform.tfstate"
+region  = "eu-west-1"
+encrypt = true
