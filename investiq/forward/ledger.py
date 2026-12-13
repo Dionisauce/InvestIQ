@@ -26,7 +26,8 @@ Decide = Callable[[], Mapping[str, float]]
 
 @dataclass(frozen=True)
 class BotState:
-    """Everything a paper bot owns. `pending` holds the weights for every symbol decided last evening (empty = none)."""
+    """Everything a paper bot owns. `pending` holds last evening's targets: symbol -> weight; a missing symbol keeps
+    its position, and empty means no trade (the same rule as a NaN weight in `simulate`)."""
 
     bot_id: str
     symbols: tuple[str, ...]
@@ -100,11 +101,12 @@ def new_bot(
 
 
 def _validated(decision: Mapping[str, float], symbols: tuple[str, ...]) -> dict[str, float]:
-    """Return a weight for every symbol (missing = 0) or raise ValueError."""
+    """Return the targets that were given (a missing symbol keeps its position, as a NaN weight does in `simulate`;
+    `{}` means no trade; going to cash is an explicit 0 for every held symbol) or raise ValueError."""
     unknown = set(decision) - set(symbols)
     if unknown:
         raise ValueError(f"decision names unknown symbols: {sorted(unknown)}")
-    weights = {s: float(decision.get(s, 0.0)) for s in symbols}
+    weights = {s: float(decision[s]) for s in symbols if s in decision}
     if not all(math.isfinite(w) for w in weights.values()):
         raise ValueError("decision weights must be finite")
     if any(w < 0 for w in weights.values()):
@@ -126,7 +128,7 @@ def step_day(
     prev_close_now: Mapping[str, float],
     decide: Decide,
 ) -> BotState:
-    """Advance one session. `decide()` returns tomorrow's weights (symbol -> weight; missing = 0).
+    """Advance one session. `decide()` returns tomorrow's targets (symbol -> weight; missing = keep the position).
 
     `prev_close_now` is the previous session's close as freshly downloaded (adjusted); it drives the corporate-action
     rescale. A date <= `last_date` returns `state` unchanged.

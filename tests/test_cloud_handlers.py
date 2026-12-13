@@ -253,6 +253,8 @@ def test_forward_path_is_idempotent_and_the_index_bot_holds_dia(finished_run, we
     assert days[0]["date"] >= "2021-06-01"
     ledger = BotState.from_json(S3Store(BUCKET).read_bytes("forward/b1.json").decode())
     assert len(ledger.history) == first["added"] and sum(ledger.shares.values()) > 0
+    spec = json.loads(S3Store(BUCKET).read_bytes("bots/b1.json"))["spec"]
+    assert (ledger.costs.slippage_bps, ledger.costs.commission_bps) == (spec["slippage_bps"], spec["commission_bps"])
 
     again = handlers.forward_step({"bot_id": "b1", "snapshot_id": snapshot_id})
     assert again["added"] == 0 and web.types() == ["forward_days"]  # nothing new, nothing posted

@@ -29,6 +29,7 @@ import pandas as pd
 from botocore.exceptions import ClientError
 from pydantic import ValidationError
 
+from investiq.backtest.sim import CostModel
 from investiq.cloud.callback import post_event
 from investiq.cloud.config import Config
 from investiq.cloud.hmac_auth import HEADER, SignatureError, verify
@@ -369,16 +370,19 @@ def forward_step(event: dict, context=None) -> dict:
             strategy = _load_model(store, meta, Path(tmp))
             start = date.fromisoformat(meta["deployed_on"])
             symbols = _model_symbols(strategy, panel, spec)
-            state = state or new_bot(bot_id, symbols)
+            costs = CostModel(commission_bps=spec.commission_bps, slippage_bps=spec.slippage_bps)
+            state = state or new_bot(bot_id, symbols, costs=costs)  # the bot pays the costs it was tested with
 
             def decide(history: pd.DataFrame) -> dict[str, float]:
                 day = history.index[-1]
                 cols = list(state.symbols)
-                weights = strategy.target_weights(close[cols].loc[:day]).ffill().iloc[-1].fillna(0.0)
+                # Same rule as the backtest: NaN = keep the position (no daily rebalancing between rebalance days);
+                # a member leaving the index is forced to 0 by `constrain`, which overrides NaN.
+                weights = strategy.target_weights(close[cols].loc[:day]).iloc[[-1]]
                 members = members_at(cols, day)
-                member = pd.DataFrame([[s in members for s in cols]], index=[day], columns=cols)
-                row = constrain(weights.to_frame().T.set_axis([day]), member, spec.max_weight).iloc[0]
-                return row.to_dict()
+                member = pd.DataFrame([[s in members for s in cols]], index=weights.index, columns=cols)
+                row = constrain(weights, member, spec.max_weight).iloc[0]
+                return {s: float(v) for s, v in row.items() if pd.notna(v)}
 
         first = _first_day(close.index, start) if start is not None else len(close) - 1
         cols = list(state.symbols)
