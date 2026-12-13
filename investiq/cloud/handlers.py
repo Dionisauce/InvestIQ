@@ -120,6 +120,31 @@ def _run_inputs(body: dict) -> tuple[str, ExperimentSpec, int, float | None]:
     return run_id, spec, tries, variance
 
 
+# ---------------------------------------------------------------- health
+
+
+def health(event: dict | None = None, context=None) -> dict:
+    """Image smoke test: import the heavy dependencies and report their versions. No config, no AWS calls."""
+    import platform
+
+    import exchange_calendars  # noqa: F401
+    import pyarrow  # noqa: F401
+    import sklearn
+    import stable_baselines3  # noqa: F401
+    import torch
+
+    from investiq.experiments.spec import engine_version
+
+    return {
+        "engine_version": engine_version(),
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "sklearn": sklearn.__version__,
+        "pandas": pd.__version__,
+        "templates": sorted(TEMPLATES),
+    }
+
+
 # ---------------------------------------------------------------- api
 
 
