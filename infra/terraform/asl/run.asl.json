@@ -1,5 +1,6 @@
 {
   "Comment": "One experiment run: plan the walk-forward folds, train them in parallel, aggregate the report.",
+  "TimeoutSeconds": 3600,
   "StartAt": "Plan",
   "States": {
     "Plan": {

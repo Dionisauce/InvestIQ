@@ -1,5 +1,6 @@
 {
   "Comment": "Weekday data refresh, then advance every bot's paper ledger when a new session exists.",
+  "TimeoutSeconds": 3600,
   "StartAt": "Refresh",
   "States": {
     "Refresh": {
