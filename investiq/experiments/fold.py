@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
 
-from investiq.backtest.metrics import BARS_PER_YEAR
+from investiq.backtest.metrics import BARS_PER_YEAR, compute_metrics
 from investiq.backtest.sim import CostModel, SimResult
 from investiq.backtest.walkforward import (
     BASELINES,
@@ -172,7 +172,8 @@ def run_fold(task: FoldTask, panel: Panel, artifacts_dir: Path, membership: pd.D
     etf_open, etf_close = (_window(panel.fields[f][[INDEX_ETF]], test_start, fold.test_end) for f in ("open", "close"))
     etf_weights = pd.DataFrame(np.nan, index=etf_close.index, columns=etf_close.columns)
     etf_weights.iloc[0] = 1.0
-    etf, etf_metrics = _run_window(etf_weights, etf_open, etf_close, INITIAL_CASH, costs, bpy)
+    etf, _ = _run_window(etf_weights, etf_open, etf_close, INITIAL_CASH, costs, bpy)
+    etf_metrics = compute_metrics(etf, bpy, etf.equity)  # against itself, so every strategy has the same keys
 
     candidate = template.fit(train, spec, train_end)
     strategies = {"candidate": candidate, **{name: make(train) for name, make in _BASELINE_FACTORIES.items()}}

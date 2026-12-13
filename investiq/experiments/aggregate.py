@@ -72,7 +72,8 @@ def aggregate(
     stitched = chain(tests)
     bars = BARS_PER_YEAR["1D"]
     chained_metrics = {
-        name: {k: _nan_to_none(v) for k, v in compute_metrics(r, bars, None).items()} for name, r in stitched.items()
+        name: {k: _nan_to_none(v) for k, v in compute_metrics(r, bars, stitched["index_etf"].equity).items()}
+        for name, r in stitched.items()
     }
     windows = [{name: r.strategies[name].metrics for name in STRATEGIES} for r in tests]
     # daily returns inside each window: the bar that joins two windows is not a trading day of either
