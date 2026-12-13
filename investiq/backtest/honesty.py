@@ -110,7 +110,7 @@ def _luck_reading(dsr: float) -> str:
     if dsr >= 0.95:
         return "unlikely to be luck"
     if dsr >= 0.5:
-        return "could be luck"
+        return "possibly luck"
     return "likely luck"
 
 

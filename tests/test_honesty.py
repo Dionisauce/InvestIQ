@@ -183,8 +183,8 @@ def test_luck_sentences_and_boundaries():
     cases = [
         (0.95, "unlikely to be luck"),
         (0.9500001, "unlikely to be luck"),
-        (0.9499999, "could be luck"),
-        (0.5, "could be luck"),
+        (0.9499999, "possibly luck"),
+        (0.5, "possibly luck"),
         (0.4999999, "likely luck"),
         (0.0, "likely luck"),
         (1.0, "unlikely to be luck"),
@@ -199,7 +199,7 @@ def test_luck_sentence_singular_and_plural():
     assert verdict(FOUR, quiet_chained(), 1, 0.96).luck_sentence == (
         "With 1 try, a result this good is unlikely to be luck."
     )
-    assert verdict(FOUR, quiet_chained(), 2, 0.6).luck_sentence == "With 2 tries, a result this good is could be luck."
+    assert verdict(FOUR, quiet_chained(), 2, 0.6).luck_sentence == "With 2 tries, a result this good is possibly luck."
     assert verdict(FOUR, quiet_chained(), 30, 0.1).luck_sentence == "With 30 tries, a result this good is likely luck."
 
 
