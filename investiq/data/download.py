@@ -34,6 +34,14 @@ DJIA_SYMBOLS = [
     "DOW",
 ]
 
+# Index ETF kept next to the members as the benchmark; not a DJIA member, so it stays out of DJIA_SYMBOLS.
+BENCHMARK_SYMBOLS = ["DIA"]
+
+
+def refresh_symbols() -> list[str]:
+    """Everything the daily refresh downloads: the DJIA members followed by the benchmark ETF."""
+    return [*DJIA_SYMBOLS, *BENCHMARK_SYMBOLS]
+
 
 def refresh_all(symbols, settings, start="2017-01-01", client=None):
     """Re-download adjusted 30-minute bars per symbol into the Parquet store; one line per symbol.
