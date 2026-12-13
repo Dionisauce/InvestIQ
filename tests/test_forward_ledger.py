@@ -51,6 +51,21 @@ def test_parity_with_simulate():
     assert (ref.trades["symbol"].nunique() == 3) and len(ref.trades) > 30  # the comparison really traded
 
 
+def test_parity_with_simulate_when_most_days_keep_positions():
+    """NaN rows (no decision) and NaN cells (keep that symbol) must mean "keep", exactly as in `simulate`."""
+    open_, close = panel()
+    rng = np.random.default_rng(3)
+    weights = weights_path(close.index)
+    weights[rng.random(len(weights)) < 0.7] = np.nan  # most days: no decision at all
+    partial = rng.random(weights.shape) < 0.15
+    weights = weights.mask(partial)  # some days: keep one symbol, re-target the others
+    ref = simulate(open_, close, weights, 10_000.0, COSTS)
+    keep = lambda history: weights.loc[history.index[-1]].dropna().to_dict()  # noqa: E731
+    state = catch_up(new_bot("k", SYMBOLS, 10_000.0, COSTS), open_, close, keep)
+    assert np.array([e for _, e in state.history]) == approx(ref.equity.to_numpy())
+    assert [state.shares[s] for s in SYMBOLS] == approx(ref.positions.iloc[-1].to_numpy())
+
+
 def test_idempotent():
     open_, close = panel(20)
     weights = weights_path(close.index)
@@ -154,7 +169,7 @@ def test_nan_close_keeps_last_price():
     assert after.last_close["AAA"] == before.last_close["AAA"]
     expected = after.cash + sum(after.shares[s] * after.last_close[s] for s in SYMBOLS)
     assert after.history[-1][1] == approx(expected)
-    assert after.pending == {"AAA": 0.0, "BBB": 0.0, "CCC": 0.0}  # {} = all cash, stored explicitly
+    assert after.pending == {}  # {} = no trade tomorrow (keep every position)
 
 
 @pytest.mark.parametrize("decision", [{"AAA": -0.1}, {"AAA": 0.7, "BBB": 0.5}, {"ZZZ": 0.5}, {"AAA": float("nan")}])

@@ -20,6 +20,7 @@ dependencies = [
     "exchange-calendars>=4.13.4",
     "pyarrow>=26.0.1",
     "scikit-learn>=1.5",
+    "boto3>=1.35",
 ]
 
 [project.optional-dependencies]
@@ -35,6 +36,7 @@ investiq = "investiq.cli:app"
 
 [dependency-groups]
 dev = [
+    "moto[s3,ssm,stepfunctions]>=5",
     "pytest>=8",
     "ruff>=0.6",
 ]
